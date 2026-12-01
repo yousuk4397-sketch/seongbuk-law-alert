@@ -16,6 +16,7 @@ export const PENDING = [
 export const ITEMS = [
   {
     id: 'law-14-5-2026',
+    alertMst: '279797', // 법률 제21129호
     verdictBadge: '반영 검토 (재량)', // 목록 카드 표시용
     reviewLine: '조례 제8조·제10조의3: 수집·운반 비용 지원 근거 반영 검토',
     kind: '법률',
@@ -45,6 +46,7 @@ export const ITEMS = [
   },
   {
     id: 'law-14-8',
+    alertMst: '279797', // 법률 제21129호
     verdictBadge: '검토 필요', // 목록 카드 표시용
     reviewLine: '조례 제8조의2: 3명1조 예외를 공동주택 등에도 계속 적용할 수 있는지 (세부 기준은 확인 필요)',
     kind: '법률',
@@ -62,6 +64,7 @@ export const ITEMS = [
   },
   {
     id: 'decree-8-5',
+    alertMst: '291813', // 대통령령 제36811호
     verdictBadge: '반영 검토 (재량)', // 목록 카드 표시용
     reviewLine: '조례 제8조·제10조의3: 수집·운반 비용 지원 근거 반영 검토',
     kind: '시행령',
@@ -79,6 +82,7 @@ export const ITEMS = [
   },
   {
     id: 'decree-8-6',
+    alertMst: '291813', // 대통령령 제36811호
     verdictBadge: '검토 필요', // 목록 카드 표시용
     reviewLine: '조례 제8조의2: 3명1조 예외를 공동주택 등에도 계속 적용할 수 있는지',
     kind: '시행령',

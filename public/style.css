@@ -236,3 +236,7 @@ mark.other { background: var(--gray-20); color: var(--fg-2); text-decoration: un
 .changed-art .cols { margin-top: 8px; }
 .alert-body .pre { white-space: pre-wrap; }
 label.check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
+.ai-review { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--gray-30, #ddd); }
+.ar-block { margin: 12px 0 20px; }
+.ar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ar-result { margin-top: 12px; }

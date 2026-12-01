@@ -62,6 +62,21 @@ async function findVersion(mst) {
   return null;
 }
 
+// 개정 뒤 공포된 조례의 인용 판정: 조례 문장(인용 주변)이 어느 쪽 항 내용과 맞는지
+export function afterModeJudge(c, bp, ap) {
+  const ctx = c.snippet || '';
+  const simNew = similarity(ctx, ap[c.para] || '');
+  const simOld = similarity(ctx, bp[c.para] || '');
+  if (simNew >= simOld) return null; // 개정 후 제N항과 맞게 인용(그대로)
+  // 개정 전 제N항 내용이 개정 후 몇 항으로 갔는지
+  let best = { n: 0, sim: 0 };
+  for (const [k, t] of Object.entries(ap)) { const x = similarity(bp[c.para] || '', t); if (x > best.sim) best = { n: Number(k), sim: x }; }
+  const moved = best.n && best.n !== c.para && best.sim >= 0.85 ? best.n : null;
+  return moved
+    ? { status: '개정 뒤 공포됐지만 옛 항 번호', level: 'warn', movedTo: moved, suggestion: `조례 문장은 개정 전 제${c.para}항 내용과 맞습니다. 같은 내용은 개정 후 제${moved}항이므로 「제${moved}항」으로 정비 검토` }
+    : { status: '개정 뒤 공포 · 인용한 항 확인', level: 'check', suggestion: `조례 문장이 개정 후 제${c.para}항보다 개정 전 내용과 더 비슷합니다. 맞게 인용했는지 확인` };
+}
+
 const kindOf = (a, prevArt) => {
   if (!prevArt) return '신설';
   if (/^제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*삭제/.test(a.text) || (a.text.length < 60 && /삭제/.test(a.text))) return '삭제';
@@ -107,7 +122,10 @@ export async function alertDetail(mst) {
         if (after) {
           const same = similarity(bp[c.para] || '', ap[c.para] || '');
           if (same >= 0.97) continue;
-          r = { status: '개정 뒤 조례가 고쳐짐 · 인용한 항 확인', level: 'check', suggestion: `조례가 이번 개정 뒤에 공포되었습니다. 인용한 제${c.para}항이 이번 개정으로 바뀌었으니 맞게 인용했는지 확인` };
+          // 조례가 개정 뒤에 공포되었으면, 조례 문장이 개정 후 제N항과 더 닮았는지(맞게 고쳐짐) 개정 전 제N항과 더 닮았는지(옛 번호 그대로) 본다
+          const r2 = afterModeJudge(c, bp, ap);
+          if (!r2) continue;
+          r = r2;
         } else {
           const j = judge(c.para, bp, ap);
           const shift = !j.movedTo ? amountShift(hoText(bp[c.para], c.ho), hoText(ap[c.para], c.ho), c.snippet) : null;
@@ -155,12 +173,12 @@ export async function alertDetail(mst) {
   const delegations = changed
     .filter((c) => c.kind !== '삭제' && /조례로\s*(?:달리\s*)?정/.test(c.a.text))
     .map((c) => {
-      const sentence = (c.a.text.split(/\n|(?<=다\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim();
+      const sentence = (c.a.text.split(/\n|(?<=[다지]\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
       return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220) };
     });
 
   const MAX_DIFF = 40;
-  return {
+  const out = {
     mst: v.mst, prevMst: prev.mst, name: v.name, field: w.field, kind: v.kind,
     promulgationNo: v.promulgationNo, promulgated: dotDate(v.promulgated), enforced: dotDate(v.enforced),
     upcoming: v.enforced > today(), changeType: v.changeType, link: lawLink(v.mst), prevLink: lawLink(prev.mst),
@@ -180,9 +198,20 @@ export async function alertDetail(mst) {
       delegations: delegations.length,
       ordinances: new Set(impacts.map((x) => x.ordinance.mst)).size,
     },
+    targets: [], // 아래에서 채움(AI 검토를 고를 수 있는 조례)
     index: { builtAt: idx.builtAt, refreshed: idx.refreshed.length, pending: idx.pending.length, listError: idx.listError || '' },
     fieldLabel: FIELDS.find((f) => f.id === fieldOf(v.name))?.label || '',
   };
+  out.targets = reviewTargets(out);
+  return out;
+}
+
+// 알림 하나에서 AI 검토를 고를 수 있는 성북구 조례: 영향 판정이 나온 조례, 없으면 조례에 맡긴 조문이 바뀐 경우의 관련 조례
+export function reviewTargets(detail) {
+  const seen = new Map();
+  for (const x of detail.impacts) if (!seen.has(x.ordinance.mst)) seen.set(x.ordinance.mst, { mst: x.ordinance.mst, name: x.ordinance.name, why: '바뀐 조문 인용' });
+  if (detail.delegations.length) for (const r of detail.related.slice(0, 3)) if (!seen.has(r.mst)) seen.set(r.mst, { mst: r.mst, name: r.name, why: '이 법령 인용' });
+  return [...seen.values()];
 }
 
 export { CIRCLED };
