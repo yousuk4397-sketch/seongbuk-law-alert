@@ -683,7 +683,6 @@ function renderSceneSelect() {
 /* ---------- 라우터·이벤트 ---------- */
 const RENDER = { 1: renderS1, 2: renderS2, 3: renderS3, 4: renderS4, 5: renderS5 };
 async function route() {
-  if (!location.hash) { location.replace('#inbox'); return; } // 첫 화면은 알림함
   const help = location.hash === '#help';
   const isInbox = location.hash.startsWith('#inbox');
   const n = help || isInbox ? 0 : Number((location.hash.match(/#s(\d)/) || [])[1]) || 1;
@@ -796,7 +795,7 @@ window.addEventListener('hashchange', route);
     renderSceneSelect();
     route();
   } catch (e) {
-    if (location.hash.startsWith('#inbox') || !location.hash) { route(); return; }
+    if (location.hash.startsWith('#inbox')) { route(); return; }
     view.innerHTML = `<div class="notice danger"><strong>목록을 불러오지 못했습니다.</strong>${esc(e.message)} 서버가 실행 중인지 확인하세요.</div>`;
   }
 })();

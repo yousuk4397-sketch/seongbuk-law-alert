@@ -35,8 +35,9 @@ function parseChunk(file, text) {
 // 사례에 필요한 조각만 읽는다
 // - 폐기물 사례: 청킹 폴더 바로 아래의 폐기물관리법·성북구 폐기물 관리 조례
 // - 지방세 사례: 청킹/지방세기본법 폴더 전체(시행령·구세 기본 조례·납세자보호 조례·사례 해설)
+// - 지방세법 사례: 청킹/지방세법 폴더 전체(지방세법 제115조 개정 전후·제개정이유·성북구 구세 조례, scripts/fetch_chunks.mjs 로 법제처에서 받음)
 const TOP_PREFIXES = ['폐기물관리법', '서울특별시 성북구 폐기물 관리 조례'];
-const SUB_DIRS = ['지방세기본법'];
+const SUB_DIRS = ['지방세기본법', '지방세법'];
 
 export function loadChunks() {
   if (chunkCache) return chunkCache;

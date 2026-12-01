@@ -6,7 +6,7 @@ import { getScene } from './_scenes.js';
 import { loadAnswer, saveAnswer, storageKind } from './_store.js';
 import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { loadData, findChunk, findChunkById, searchChunks, publicChunk, articleList } from './_docs.js';
-import { checkCitations, citationLines, splitParagraphs } from './_citecheck.js';
+import { checkCitations, citationLines, splitParagraphs, hoText } from './_citecheck.js';
 
 const LAW = { number: '법률 제16318호', article: '제14조의5' };
 const RULE = { number: '환경부령 제843호', article: '제16조의3' };
@@ -104,7 +104,10 @@ export default async function handler(req, res) {
   // 위임 문구를 원문 항에서 그대로 가져오는 장면(장면 3)
   const withDelegation = (res) => {
     if (!scene.delegation) return res;
-    const p = splitParagraphs(findChunk(scene.delegation.spec)?.body || '')[scene.delegation.paragraph] || '';
+    const dl = scene.delegation;
+    let p = splitParagraphs(findChunk(dl.spec)?.body || '')[dl.paragraph] || '';
+    if (dl.ho) p = hoText(p, `제${dl.ho}호`); // 호까지 가리키면 그 호만
+    if (dl.fromText && p.includes(dl.fromText)) p = p.slice(p.indexOf(dl.fromText) + dl.fromText.length); // 「다만,」 뒤 단서만
     const text = p.replace(/^[①-⑳]\s*/, '').replace(/\s*<[^>]*>/g, '').trim();
     return text ? { ...res, conclusion: { ...res.conclusion, delegation: text, delegationArticle: scene.delegation.label } } : res;
   };

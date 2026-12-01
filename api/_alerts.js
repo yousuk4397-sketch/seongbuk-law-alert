@@ -2,7 +2,7 @@
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
 import { WATCH, FIELDS, fieldOf, listVersions, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { currentIndex } from './_ordindex.js';
-import { judge, similarity } from './_citecheck.js';
+import { judge, similarity, hoText, amountShift, shiftText } from './_citecheck.js';
 import { diffSegments } from './_diff.js';
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
@@ -110,15 +110,17 @@ export async function alertDetail(mst) {
           r = { status: '개정 뒤 조례가 고쳐짐 · 인용한 항 확인', level: 'check', suggestion: `조례가 이번 개정 뒤에 공포되었습니다. 인용한 제${c.para}항이 이번 개정으로 바뀌었으니 맞게 인용했는지 확인` };
         } else {
           const j = judge(c.para, bp, ap);
+          const shift = !j.movedTo ? amountShift(hoText(bp[c.para], c.ho), hoText(ap[c.para], c.ho), c.snippet) : null;
+          if (shift) Object.assign(j, { status: '인용한 기준 금액·기간 바뀜', level: 'warn', shift });
           if (j.level === 'ok') continue;
           r = {
             status: j.status, level: j.level, movedTo: j.movedTo || null,
-            suggestion: j.movedTo ? `인용한 「제${c.para}항」을 「제${j.movedTo}항」으로 정비 검토 (개정 후 제${c.para}항은 다른 내용)`
+            suggestion: j.shift ? shiftText(j.shift) : j.movedTo ? `인용한 「제${c.para}항」을 「제${j.movedTo}항」으로 정비 검토 (개정 후 제${c.para}항은 다른 내용)`
               : j.level === 'warn' ? `인용한 제${c.para}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토` : `제${c.para}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인`,
           };
         }
-        r.before = { label: `개정 전 ${c.article} 제${c.para}항`, text: short(bp[c.para]) || '(없음)' };
-        r.after = { label: `개정 후 ${c.article} 제${c.para}항`, text: short(ap[c.para]) || '(없음)' };
+        r.before = { label: `개정 전 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(bp[c.para], c.ho), 220) || '(없음)' };
+        r.after = { label: `개정 후 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(ap[c.para], c.ho), 220) || '(없음)' };
         if (r.movedTo) r.moved = { label: `개정 후 ${c.article} 제${r.movedTo}항`, text: short(ap[r.movedTo]) };
       } else {
         if (!nowArt || /삭제/.test(nowArt.text.slice(0, 40)) && nowArt.text.length < 60) {

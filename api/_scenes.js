@@ -2,6 +2,7 @@
 import * as s1 from './_case.js';
 import * as s2 from './_scene2.js';
 import * as s3 from './_scene3.js';
+import * as s4 from './_scene4.js';
 
 // 법제처 실시간 조회 검색어(폐기물 사례 공통). 지방세 사례는 _scene3.js 의 LIVE 를 쓴다.
 const WASTE_LIVE = {
@@ -85,6 +86,32 @@ export const SCENES = [
     liveText: s3.LIVE_TEXT,
     help: '시행령 항 번호가 밀려 조례 인용이 어긋난 지방세기본법 사례',
     waitText: '보통 40~50초 걸립니다. 앞 AI가 늦으면 다음 AI로 넘어가 최대 약 90초 걸릴 수 있습니다. 한 번 받은 답은 저장되어 다음부터 바로 나옵니다.',
+  },
+  {
+    id: '2018-01-01',
+    label: '2018. 1. 1.',
+    name: '지방세법 · 미정비 사례',
+    regDt: '20171226',
+    intro: '지방세법 개정이 시행된 날로 돌아간 상태입니다. 주택 재산세를 7월에 한꺼번에 걷을 수 있는 기준이 「10만원 이하」에서 「20만원 이하」로 올랐지만, 성북구 구세 조례 제8조는 「10만원 이하」 그대로입니다. 이 조례는 2016. 5. 19. 이후 한 번도 고쳐지지 않아, 오늘(2026. 12. 1. 법제처 조회)도 같은 문구입니다.',
+    s3Lede: '법령이 조례에 맡긴 금액 기준이 바뀌었는데 조례에 개정 전 금액이 남아 있는지 찾고, 반영 방향을 봅니다.',
+    badges: ['검토 필요', '조례 미정비'],
+    pending: s4.PENDING,
+    items: s4.ITEMS,
+    ordinance: s4.ORDINANCE,
+    demoLive: s4.DEMO_LIVE,
+    demoAnalysis: s4.demoAnalysis,
+    context: s4.CONTEXT,
+    writingRules: s4.WRITING_RULES,
+    citeCheck: s4.CITE_CHECK, // 조례가 인용한 법 제115조제1항제3호의 금액 기준을 개정 전후로 대조(서버 규칙, AI 아님)
+    delegation: s4.DELEGATION,
+    checkDrafts: true,
+    aiSlots: { Claude: 55000, Groq: 18000, Gemini: 12000 },
+    compareColumn: '현행 조례 반영 여부',
+    saveAnswers: true,
+    live: s4.LIVE,
+    liveText: s4.LIVE_TEXT,
+    help: '법이 올린 재산세 한꺼번에 징수 기준(20만원)이 조례에 아직 10만원으로 남은 지방세법 사례',
+    waitText: '보통 30~50초 걸립니다. 앞 AI가 늦으면 다음 AI로 넘어가 최대 약 90초 걸릴 수 있습니다. 한 번 받은 답은 저장되어 다음부터 바로 나옵니다.',
   },
 ];
 

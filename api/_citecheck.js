@@ -64,6 +64,29 @@ export function judge(n, beforeParas, afterParas) {
   return { status: '항 내용 바뀜', level: 'warn', same };
 }
 
+// 항 안에서 「제3호」 줄만 꺼낸다(인용이 호까지 가리키면 그 호로 비교한다)
+export function hoText(paraText, ho) {
+  const n = String(ho || '').match(/\d+/)?.[0];
+  if (!n) return paraText || '';
+  const lines = String(paraText || '').split('\n').map((l) => l.trim());
+  const i = lines.findIndex((l) => new RegExp(`^${n}\\.\\s`).test(l));
+  if (i < 0) return paraText || '';
+  const end = lines.findIndex((l, k) => k > i && /^\d+\.\s/.test(l));
+  return lines.slice(i, end < 0 ? undefined : end).join('\n');
+}
+
+// 금액·기간·비율 기준이 바뀌었는데 조례에는 개정 전 숫자가 그대로 적혀 있는지
+// 예) 법 제115조제1항제3호 단서 「10만원 이하」 → 「20만원 이하」, 조례 제8조 「10만원 이하」
+const AMOUNT = /\d[\d,]*(?:\.\d+)?\s*(?:억\s*\d*\s*천?만원|천만원|백만원|만원|억원|천원|원|개월|일|년|퍼센트|%)|\d+분의\s*\d+/g;
+const amounts = (t) => [...new Set((String(t || '').match(AMOUNT) || []).map((x) => x.replace(/[\s,]/g, '')))];
+export function amountShift(beforeText, afterText, ordinanceText) {
+  const b = amounts(beforeText), a = amounts(afterText), o = new Set(amounts(ordinanceText));
+  const gone = b.filter((x) => !a.includes(x) && o.has(x));
+  if (!gone.length) return null;
+  return { old: gone, new: a.filter((x) => !b.includes(x)) };
+}
+export const shiftText = (s) => `조례에 적힌 「${s.old.join('」, 「')}」은 개정 전 기준입니다.${s.new.length ? ` 개정 후 기준은 「${s.new.join('」, 「')}」입니다.` : ''} 조례 반영 검토`;
+
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const short = (t, k = 140) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
 
@@ -83,6 +106,10 @@ export function checkCitations(cfg) {
         const n = Number(m[1]);
         const j = judge(n, bp, ap);
         const ho = m[2].replace(/\s+/g, '');
+        // 호까지 인용했으면 그 호의 글로 금액·기간 기준 변화를 본다
+        const bScope = hoText(bp[n], ho), aScope = hoText(ap[n], ho);
+        const shift = !j.movedTo ? amountShift(bScope, aScope, text) : null;
+        if (shift) Object.assign(j, { status: '인용한 기준 금액·기간 바뀜', level: 'warn' });
         const fixed = j.movedTo ? m[0].replace(`제${n}항`, `제${j.movedTo}항`) : '';
         out.push({
           article: c.meta['조문'],
@@ -92,13 +119,13 @@ export function checkCitations(cfg) {
           status: j.status,
           level: j.level,
           movedTo: j.movedTo || null,
-          suggestion: j.movedTo
+          suggestion: shift ? shiftText(shift) : j.movedTo
             ? `「${m[0]}」을 「${fixed}」으로 정비 검토 (개정 후 제${n}항은 다른 내용입니다)`
             : j.level === 'warn' ? `인용한 제${n}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토`
               : j.level === 'check' ? `제${n}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` : '정비할 것 없음',
           ordinanceText: short(text, 220),
-          before: { label: `${cfg.beforeLabel} 제${n}항`, text: short(bp[n]) },
-          after: { label: `${cfg.afterLabel} 제${n}항`, text: short(ap[n]) || '(없음)' },
+          before: { label: `${cfg.beforeLabel} 제${n}항${ho}`, text: short(bScope, 220) },
+          after: { label: `${cfg.afterLabel} 제${n}항${ho}`, text: short(aScope, 220) || '(없음)' },
           moved: j.movedTo ? { label: `${cfg.afterLabel} 제${j.movedTo}항`, text: short(ap[j.movedTo]) } : null,
           source: c.meta['화면용 출처'],
           link: c.meta['원문 링크'] || '',
@@ -111,5 +138,5 @@ export function checkCitations(cfg) {
 
 // AI에게 넘길 요약 줄
 export function citationLines(list) {
-  return list.map((x) => `- ${x.article} ${x.paragraph}: 「${x.cited}」 → ${x.status}${x.movedTo ? ` (같은 내용이 개정 후 제${x.movedTo}항으로 옮겨짐)` : ''}. 개정 전: ${x.before.text} / 개정 후 같은 번호: ${x.after.text}`).join('\n');
+  return list.map((x) => `- ${x.article} ${x.paragraph}: 「${x.cited}」 → ${x.status}${x.level === 'warn' && !x.movedTo ? ` (${x.suggestion})` : ''}${x.movedTo ? ` (같은 내용이 개정 후 제${x.movedTo}항으로 옮겨짐)` : ''}. 개정 전: ${x.before.text} / 개정 후 같은 번호: ${x.after.text}`).join('\n');
 }
