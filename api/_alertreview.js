@@ -41,7 +41,7 @@ function pickLawArticles(detail, impacts, entry) {
 }
 
 export async function reviewAlert(mst, ordMst, { refresh = false } = {}) {
-  const saveKey = `alert/${mst}/${ordMst}/v2`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
+  const saveKey = `alert/${mst}/${ordMst}/v3`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
   if (!refresh) {
     const kept = await loadAnswer(saveKey);
     if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
@@ -64,10 +64,13 @@ export async function reviewAlert(mst, ordMst, { refresh = false } = {}) {
   const family = detail.name.replace(/ 시행령$| 시행규칙$/, '');
   const ordWant = [];
   const addOrd = (no) => { if (no && !ordWant.includes(no)) ordWant.push(no); };
+  // 우선순위: 영향 판정이 나온 조문 → 이번에 본 법령 조문을 인용한 조문 → 같은 법령 계열을 인용한 조문 → 제1조·제2조(약칭 정의)
   for (const x of impacts) addOrd(x.at.article);
+  for (const c of entry.cites) if (c.law === detail.name && lawArts.includes(c.article)) addOrd(c.at.article);
   for (const c of entry.cites) if (c.law.replace(/ 시행령$| 시행규칙$/, '') === family) addOrd(c.at.article);
-  ['제1조', '제2조'].forEach(addOrd);
-  const ordArts = ord.articles.filter((a) => ordWant.includes(a.no)).slice(0, MAX_ORD_ARTS + 2);
+  const picked = ordWant.slice(0, MAX_ORD_ARTS);
+  ['제1조', '제2조'].forEach((no) => { if (!picked.includes(no)) picked.push(no); });
+  const ordArts = ord.articles.filter((a) => picked.includes(a.no)); // 조문 순서대로 넘긴다
 
   const lawLabel = (law) => `${law.name} (${law.kind} 제${String(law.promulgationNo).replace(/^0+/, '')}호, 시행 ${dotDate(law.enforced)})`;
   const chunks = [];

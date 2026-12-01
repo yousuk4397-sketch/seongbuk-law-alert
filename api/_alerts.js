@@ -173,7 +173,7 @@ export async function alertDetail(mst) {
   const delegations = changed
     .filter((c) => c.kind !== '삭제' && /조례로\s*(?:달리\s*)?정/.test(c.a.text))
     .map((c) => {
-      const sentence = (c.a.text.split(/\n|(?<=다\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim();
+      const sentence = (c.a.text.split(/\n|(?<=[다지]\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
       return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220) };
     });
 
