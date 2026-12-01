@@ -28,7 +28,6 @@ const ANSWER_SCHEMA = {
     comparisons: { type: 'array', items: { type: 'object', properties: { article: S, status: S, reason: S, sources: IDS }, required: ['article', 'status', 'reason'] } },
     drafts: {
       type: 'array',
-      minItems: 2, // 초안은 서로 다른 접근으로 2안 이상(1안만 내서 탈락하는 일이 잦았다)
       items: {
         type: 'object',
         properties: {

@@ -1,6 +1,6 @@
 // 조문 대조·결론·개정 초안: 검색된 조문으로만 답하게 하고, 어느 AI가 답했는지 남긴다.
 import { send, readBody, getQuery } from './_util.js';
-import { askAI } from './_ai.js';
+import { askAI, repairJson } from './_ai.js';
 import { ORDINANCE } from './_case.js';
 import { getScene } from './_scenes.js';
 import { loadAnswer, saveAnswer, storageKind } from './_store.js';
@@ -94,7 +94,12 @@ export default async function handler(req, res) {
   const check = (d) => {
     if (!d.conclusion?.headline || !d.conclusion?.verdict) return '결론 없음';
     if (!Array.isArray(d.comparisons) || !d.comparisons.length) return '조문 대조 없음';
-    if (!Array.isArray(d.drafts)) return `초안 형식 오류(${typeof d.drafts}${typeof d.drafts === 'string' ? `: ${d.drafts.slice(0, 40)}` : ''})`;
+    if (!Array.isArray(d.drafts)) {
+      // 글자로 온 초안 목록이 어디서 깨졌는지 남긴다(원인 찾기용)
+      let where = '';
+      if (typeof d.drafts === 'string') { try { JSON.parse(repairJson(d.drafts)); } catch (e) { const pos = Number((String(e.message).match(/position (\d+)/) || [])[1]); where = Number.isFinite(pos) ? ` @${pos}/${d.drafts.length}: …${d.drafts.slice(Math.max(0, pos - 25), pos + 15)}…` : ` ${String(e.message).slice(0, 40)}`; } }
+      return `초안 형식 오류(${typeof d.drafts}${where})`;
+    }
     if (d.drafts.length < 2) return `초안이 2안 미만(${d.drafts.length}안)`;
     if (d.drafts.some((x) => !x.amendment || !Array.isArray(x.table) || !x.table.length || !x.position)) return '초안 형식 부족';
     // 장면 2: 번호 충돌·상위 법령 위임 문장·단정 표현이 있으면 이 AI 답은 쓰지 않고 다음 AI로 넘긴다
