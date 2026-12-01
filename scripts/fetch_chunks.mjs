@@ -27,6 +27,8 @@ const noZero = (n) => String(n).replace(/^0+(?=\d)/, '');
 const squash = (s) => String(s).replace(/\s+/g, '');
 // 법제처 본문의 표 그림 표시(<img …>…</img>)는 걷어 내고 안의 글자만 남긴다
 const clean = (t) => String(t).replace(/<img[^>]*>/g, '').replace(/<\/img>/g, '').replace(/,(?=[│┌├└])/g, '\n');
+// 본문 첫머리의 「제8조(납기)」는 조각 제목과 겹치므로 뺀다
+const dropHead = (t, no, title) => String(t).replace(new RegExp(`^\\s*${no}\\s*(?:\\(${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\))?\\s*`), '');
 
 function chunk({ name, typeLabel, number, promulgated, enforced, version, article, title, link, docType, keywords, body }) {
   const art = article === '-' ? '-' : `${article}${title ? `(${title})` : ''}`;
@@ -70,7 +72,7 @@ if (kind === 'law') {
   const link = `https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=${mst}`;
   const common = { name, typeLabel, number, promulgated: j.promulgated, enforced: j.enforced, version, link };
   j.articles.forEach((a, i) => {
-    const body = clean(a.text).split('\n').map((l) => l.trim()).filter(Boolean).join('\n\n');
+    const body = clean(dropHead(a.text, a.no, a.title)).split('\n').map((l) => l.trim()).filter(Boolean).join('\n\n');
     save(`${prefix}_${String(i + 1).padStart(3, '0')}_${a.no}(${squash(a.title)}).md`,
       chunk({ ...common, article: a.no, title: a.title, docType: '법령', keywords: [a.title, `${name} ${a.no}`, name], body }));
   });
@@ -85,7 +87,7 @@ if (kind === 'law') {
   const prefix = `${j.name}(서울특별시 성북구조례)(제${no}호)(${j.enforced})`;
   const link = `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${mst}`;
   j.articles.forEach((a, i) => {
-    const body = a.text.replace(/\s*([①-⑳])/g, '\n\n$1').replace(/(\S)\s*(\d+\.\s)/g, (m, p, q) => (/[가-힣.)]/.test(p) ? `${p}\n\n${q}` : m)).trim();
+    const body = dropHead(a.text, a.no, a.title).replace(/\s*([①-⑳])/g, '\n\n$1').replace(/(\S)\s*(\d+\.\s)/g, (m, p, q) => (/[가-힣.)]/.test(p) ? `${p}\n\n${q}` : m)).trim();
     save(`${prefix}_${String(i + 1).padStart(2, '0')}_${a.no}(${squash(a.title)}).md`,
       chunk({ name: j.name, typeLabel: '조례', number, promulgated: j.promulgated, enforced: j.enforced, version, link, article: a.no, title: a.title, docType: '조례', keywords: [a.title, `${j.name} ${a.no}`], body }));
   });

@@ -44,3 +44,17 @@ VERCEL_BYPASS=<자동화용 보호 우회 키> node scripts/build_ordindex.mjs h
 ```
 - 우회 키: Vercel 프로젝트 → Settings → Deployment Protection → Protection Bypass for Automation
 - 감시 법령을 바꾸려면 `api/_lawapi.js` 의 `FIELDS` 를 고치고 색인을 다시 만든다.
+
+## 법제처에서 조문 받아 근거 조각 만들기 (HWP 원본 없이)
+
+새 법령·조례 사례를 더할 때, 법제처에서 바로 조문을 받아 `docs/답변참고문서/청킹` 과 같은 형식의 조각(.md)을 만든다.
+위 색인과 같이 Vercel **미리보기 배포**의 `/api/lawtext` 를 거친다(실제 사이트에서는 막혀 있다).
+
+```
+VERCEL_BYPASS=<우회 키> node scripts/fetch_chunks.mjs https://<미리보기 주소> docs/답변참고문서/청킹/지방세법 law 지방세법 200182 제115조 "개정 후 (법률 제15292호)" reason
+VERCEL_BYPASS=<우회 키> node scripts/fetch_chunks.mjs https://<미리보기 주소> docs/답변참고문서/청킹/지방세법 ordin 1234059 all "현행"
+```
+- `law <법령명> <판 번호> <조문들|all> <버전 설명> [reason]`: 판 번호(법령일련번호)는 `/api/lawtext?name=지방세법&versions=1` 로 찾는다. `reason` 을 붙이면 제개정이유도 조각으로 만든다.
+- `ordin <자치법규일련번호> <조문들|all> <버전 설명>`: 성북구 조례 일련번호는 인용 색인 파일의 `mst` 에 있다.
+- 새 폴더를 만들었으면 `api/_docs.js` 의 `SUB_DIRS` 에 더한다.
+- 감시 법령(`api/_lawapi.js` 의 `WATCH`)만 받을 수 있다.
