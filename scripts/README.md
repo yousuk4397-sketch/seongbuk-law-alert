@@ -31,3 +31,16 @@ py -I scripts/kw_build.py docs/답변참고문서/청킹 보고서_키워드.jso
 - 별표 조각 키워드(`data/키워드_수작업.json` 에 함께 들어 있음). 별표는 `build_chunks.py ... _별표` 처럼 마지막 인자로 별표만 만들 수 있다
 
 원본을 다시 변환하면(1번) 위 손작업이 사라지므로, 1번은 새 원본을 더할 때만 그 파일에 대해 실행한다.
+
+## 성북구 조례 법령 인용 색인 다시 만들기 (알림함용)
+
+알림함은 `docs/서비스데이터/성북구_조례_법령인용색인.json` 에서 「어느 성북구 조례가 감시 법령의 어느 조·항을 인용하는지」를 찾는다.
+색인 뒤에 바뀐 조례는 알림을 열 때 법제처에서 다시 받아 채우지만(한 번에 12개까지), 조례가 많이 바뀌었으면 색인을 새로 만든다.
+
+법제처는 등록된 서버(Vercel)에서 온 요청만 받으므로, Vercel **미리보기 배포**의 `/api/ordindex` 를 불러 만든다(실제 사이트에서는 막혀 있다).
+
+```
+VERCEL_BYPASS=<자동화용 보호 우회 키> node scripts/build_ordindex.mjs https://<미리보기 주소>
+```
+- 우회 키: Vercel 프로젝트 → Settings → Deployment Protection → Protection Bypass for Automation
+- 감시 법령을 바꾸려면 `api/_lawapi.js` 의 `FIELDS` 를 고치고 색인을 다시 만든다.
