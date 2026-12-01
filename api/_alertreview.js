@@ -108,7 +108,10 @@ export async function reviewAlert(mst, ordMst, { refresh = false } = {}) {
   const conclusion = { ...d.conclusion, sources: mapSources(d.conclusion.sources) };
   if (!VERDICTS.includes(String(conclusion.verdict || '').trim())) conclusion.verdict = '확인 필요';
   // 위임 문구: 서버가 찾은 「조례로 정하는」 문장이 있으면 그대로 쓰고, AI가 인용한 문구는 검색된 조문에 실제로 있을 때만 남긴다
-  const dl = detail.delegations.find((x) => lawArts.includes(x.article));
+  // 정비 검토(warn)로 판정된 인용 조문의 위임 문장을 먼저, 없으면 이번에 본 조문 중 첫 위임 문장
+  const citedArts = [...impacts].sort((x, y) => (x.level === 'warn' ? 0 : 1) - (y.level === 'warn' ? 0 : 1)).map((x) => String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
+  const dl = citedArts.map((no) => detail.delegations.find((x) => x.article === no)).find(Boolean)
+    || detail.delegations.find((x) => lawArts.includes(x.article));
   if (dl) {
     conclusion.delegation = dl.sentence;
     conclusion.delegationArticle = `${detail.name} ${dl.article}`;
