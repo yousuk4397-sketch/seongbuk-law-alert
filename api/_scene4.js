@@ -66,6 +66,7 @@ export const CONTEXT = {
       { number: LAW_AFTER, article: '제115조' },
       { number: LAW_BEFORE, article: '제115조' },
       { number: ORD_NOW, article: '제2조' },
+      { number: ORD_NOW, article: '제6조' }, // 같은 이름(납기)의 등록면허세 조문: 재산세 납기와 헷갈리지 않게
       { number: ORD_NOW, article: '제8조' },
     ],
     idPrefixes: [REASON],

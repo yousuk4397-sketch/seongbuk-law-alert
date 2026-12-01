@@ -150,7 +150,11 @@ export default async function handler(req, res) {
     comparisons: (d.comparisons || [])
       .filter((c) => !/관련 없|해당 없/.test(`${c.status}${c.reason}`.slice(0, 40)))
       .map((c) => ({ ...c, sources: mapSources(c.sources) })),
-    drafts: d.drafts.slice(0, 3).map((x) => ({ ...x, sources: mapSources(x.sources) })),
+    // AI가 줄바꿈을 글자 「\n」으로 보낸 경우 실제 줄바꿈으로
+    drafts: d.drafts.slice(0, 3).map((x) => {
+      const nl = (t) => String(t ?? '').replace(/\\n/g, '\n');
+      return { ...x, amendment: nl(x.amendment), table: (x.table || []).map((r) => ({ current: nl(r.current), proposed: nl(r.proposed) })), sources: mapSources(x.sources) };
+    }),
     // 자료에서 아직 확인되지 않은 것은 AI 답과 별도로 「확인할 점」 맨 앞에 붙인다
     cautions: [...scene.pending, ...(d.cautions || [])],
   });
