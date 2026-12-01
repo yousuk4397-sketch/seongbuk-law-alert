@@ -1,4 +1,4 @@
-// 알림함 목록: 감시 법령의 최근 개정(공포일이 기간 안이거나 아직 시행 전인 판). Vercel 캐시에 3시간 둔다.
+// 알림함 목록: 감시 법령의 최근 개정(공포일이 기간 안인 판). Vercel 캐시에 3시간 둔다.
 import { send, getQuery } from './_util.js';
 import { recentAlerts } from './_alerts.js';
 import { hasKey } from './_lawapi.js';

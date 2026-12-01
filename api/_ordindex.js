@@ -47,7 +47,15 @@ export function loadIndex() {
 
 // 현행 조례 목록과 색인을 맞춘다: 색인 뒤에 새로 생기거나 바뀐 조례만 다시 받는다(최대 limit 개).
 // 반환: { ordinances, refreshed:[이름], pending:[이름](시간이 모자라 못 받은 것), listError }
+let current = null; // 한 시간 동안 기억(알림마다 조례 목록을 다시 받지 않게)
 export async function currentIndex(limit = 12) {
+  if (current && Date.now() - current.at < 3600e3) return current.value;
+  const value = await freshIndex(limit);
+  if (!value.listError) current = { at: Date.now(), value };
+  return value;
+}
+
+async function freshIndex(limit) {
   const idx = loadIndex();
   let list;
   try { list = await listSeongbukOrdinances(); } catch (e) {

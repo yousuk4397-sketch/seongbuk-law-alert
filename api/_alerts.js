@@ -20,7 +20,7 @@ async function versionsOf(name) {
   return list;
 }
 
-// 최근 개정 목록: 공포일이 days 일 안이거나 아직 시행 전인 판. prev 는 바로 앞 판.
+// 최근 개정 목록: 공포일이 days 일 안인 판(아직 시행 전이면 「시행 예정」). prev 는 시행일 순으로 바로 앞 판.
 export async function recentAlerts(days = 180) {
   const from = daysAgo(days);
   const now = today();
@@ -31,7 +31,7 @@ export async function recentAlerts(days = 180) {
   const alerts = [];
   for (const { w, list } of per) {
     list.forEach((v, i) => {
-      if (!(v.promulgated >= from || v.enforced > now)) return;
+      if (v.promulgated < from) return; // 기간 안에 공포된 판만(오래전 공포·나중 시행 판은 그때 알림 대상)
       const prev = list[i + 1];
       if (!prev) return;
       alerts.push({
