@@ -16,3 +16,16 @@ test('문자열 밖의 줄바꿈은 그대로 둔다', () => {
   assert.equal(repairJson('{\n "a": "x\ny"\n}'), '{\n "a": "x\\ny"\n}');
   assert.deepEqual(parseJson('```json\n{"a": "첫줄\n둘째줄"}\n```'), { a: '첫줄\n둘째줄' });
 });
+
+test('신구조문대비표가 따옴표 처리 없이 한 번 더 글자로 감싸인 경우도 읽는다', () => {
+  const drafts = '[{"title":"1안","table":"[{"current":"(신설)","proposed":"제10조의4(지원) 규칙으로 정한다."}]","tradeoff":"장점"},{"title":"2안","table":"[{"current":"현행","proposed":"개정\n(신설)"}]"}]';
+  const r = unwrapStrings({ drafts });
+  assert.equal(r.drafts.length, 2);
+  assert.equal(r.drafts[0].table[0].proposed, '제10조의4(지원) 규칙으로 정한다.');
+  assert.equal(r.drafts[0].tradeoff, '장점');
+  assert.equal(r.drafts[1].table[0].proposed, '개정\n(신설)');
+});
+
+test('「[본조신설」처럼 [로 시작하는 보통 글자는 건드리지 않는다', () => {
+  assert.deepEqual(parseJson('{"a":"[본조신설 2019. 12. 31.]","b":[1]}'), { a: '[본조신설 2019. 12. 31.]', b: [1] });
+});

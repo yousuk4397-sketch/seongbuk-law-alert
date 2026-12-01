@@ -62,7 +62,14 @@ export function repairJson(text) {
   }
   return out;
 }
-export const parseLoose = (text) => { try { return JSON.parse(text); } catch { return JSON.parse(repairJson(text)); } };
+// 목록 안의 목록이 따옴표 처리 없이 글자로 한 번 더 감싸여 온 경우: "table":"[{"current":…}]" → "table":[{…}]
+// (다른 방법이 모두 실패했을 때만 쓴다)
+const unquoteNested = (t) => t.replace(/("[\w가-힣]+"\s*:\s*)"(\[\s*\{)/g, '$1$2').replace(/(\}\s*\])"(?=\s*[,}\]])/g, '$1');
+export function parseLoose(text) {
+  try { return JSON.parse(text); } catch { /* 아래에서 고쳐 본다 */ }
+  try { return JSON.parse(repairJson(text)); } catch { /* 아래에서 고쳐 본다 */ }
+  return JSON.parse(repairJson(unquoteNested(text)));
+}
 
 // 도구 답에서 목록·묶음이 글자(JSON 문자열)로 오는 경우가 있다 → 다시 목록·묶음으로 읽는다
 export function unwrapStrings(obj) {
