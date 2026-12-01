@@ -1,0 +1,51 @@
+// 인용 항 점검(서버 규칙): 실제 사례 조각으로 판정이 맞는지 확인한다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkCitations, judge, amountShift, hoText, splitParagraphs } from '../api/_citecheck.js';
+
+test('지방세기본법 시행령 제62조의2: 조례가 인용한 제5항은 제6항으로 옮겨졌다', () => {
+  const r = checkCitations({
+    ordinanceNumber: '성북구 조례 제1595호', aliases: ['영', '지방세기본법 시행령'], article: '제62조의2',
+    before: { number: '대통령령 제34351호', article: '제62조의2' }, after: { number: '대통령령 제35175호', article: '제62조의2' },
+    beforeLabel: '개정 전', afterLabel: '개정 후',
+  });
+  const by = Object.fromEntries(r.map((x) => [`${x.article.match(/^제\d+조/)[0]}${x.paragraph}:${x.cited}`, x]));
+  const p5 = by['제7조②:영 제62조의2제5항'];
+  assert.equal(p5.status, '항 번호 이동');
+  assert.equal(p5.movedTo, 6);
+  assert.equal(p5.level, 'warn');
+  assert.equal(by['제7조①:영 제62조의2제1항'].status, '그대로');
+  assert.equal(by['제6조:영 제62조의2제2항제2호'].level, 'check'); // 배우자 합산 삭제: 문구 일부 바뀜
+});
+
+test('지방세법 제115조: 조례의 「10만원」은 개정 전 기준이고 개정 후는 「20만원」', () => {
+  const r = checkCitations({
+    ordinanceNumber: '성북구 조례 제1115호', aliases: ['법', '지방세법'], article: '제115조',
+    before: { number: '법률 제14475호', article: '제115조' }, after: { number: '법률 제15292호', article: '제115조' },
+    beforeLabel: '개정 전', afterLabel: '개정 후',
+  });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].article, '제8조(납기)');
+  assert.equal(r[0].status, '인용한 기준 금액·기간 바뀜');
+  assert.equal(r[0].level, 'warn');
+  assert.match(r[0].suggestion, /10만원.*20만원/);
+  assert.match(r[0].before.text, /^3\. 주택/); // 인용한 제3호만 보여 준다
+});
+
+test('judge: 같은 내용이 다른 항으로 옮겨지면 항 번호 이동', () => {
+  const before = { 1: '① 신청서를 낸다.', 2: '② 구청장은 위촉한 사람 중에서 대리인을 선정한다.' };
+  const after = { 1: '① 신청서를 낸다.', 2: '② 법인은 매출액 3억원 이하여야 한다.', 3: '③ 구청장은 위촉한 사람 중에서 대리인을 선정한다. <개정 2024.12.31>' };
+  assert.deepEqual([judge(2, before, after).status, judge(2, before, after).movedTo], ['항 번호 이동', 3]);
+  assert.equal(judge(1, before, after).status, '그대로');
+});
+
+test('amountShift: 조례에 개정 전 숫자가 없으면 경고하지 않는다', () => {
+  assert.equal(amountShift('세액이 10만원 이하', '세액이 20만원 이하', '법에서 정한 금액 이하'), null);
+  assert.deepEqual(amountShift('기한은 30일', '기한은 60일', '30일 안에 신고'), { old: ['30일'], new: ['60일'] });
+});
+
+test('hoText: 항 안에서 인용한 호만 꺼낸다', () => {
+  const p = splitParagraphs('① 납기는 다음과 같다.\n1. 토지: 9월\n2. 건축물: 7월\n3. 주택: 7월과 9월')[1];
+  assert.equal(hoText(p, '제2호'), '2. 건축물: 7월');
+  assert.equal(hoText(p, ''), p);
+});
