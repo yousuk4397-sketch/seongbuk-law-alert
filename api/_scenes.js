@@ -160,6 +160,7 @@ export function publicScene(s) {
       reviewLine: it.reviewLine || '',
       pending: !!it.pending,
       ordinance: s.ordinance.name,
+      alertMst: it.alertMst || '', // 알림함에서 같은 개정을 여는 판 번호(법령일련번호)
     })),
   };
 }

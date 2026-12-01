@@ -14,6 +14,7 @@ export const PENDING_TITLE = '법률 제93조의2 원문 미확보';
 export const ITEMS = [
   {
     id: 'decree-62-2',
+    alertMst: '268055', // 대통령령 제35175호
     verdictBadge: '검토 필요',
     reviewLine: '구세 기본 조례 제7조 제2항: 인용한 「영 제62조의2제5항」을 제6항으로 정비 검토 (항 번호 이동)',
     kind: '시행령',

@@ -149,7 +149,7 @@ function renderS1() {
       </div>
       <p class="t2">${esc(firstSentence(i.summary))}</p>
       ${i.reviewLine ? `<p class="review-line"><span class="k">조례 검토 방향</span>${esc(i.reviewLine)}</p>` : ''}
-      <div class="actions"><button class="btn primary" data-act="open" data-id="${esc(i.id)}">신구법 비교 보기</button></div>
+      <div class="actions"><button class="btn primary" data-act="open" data-id="${esc(i.id)}">신구법 비교 보기</button>${i.alertMst ? ` ${linkBtn(`#inbox/${encodeURIComponent(i.alertMst)}`, '알림함에서 이 개정 보기', '')}` : ''}</div>
       <p class="t3">${esc(i.title)} · ${esc(i.change)} · 공포 ${esc(i.promulgated)} · 시행 ${esc(i.enforced)} · 연결 조례 ${esc(i.ordinance)}</p>
     </div>`).join('');
   view.innerHTML = `
@@ -511,7 +511,7 @@ function needItem() {
 const SEEN = 'seongbuk-inbox-seen'; // 이 브라우저에서 이미 본 알림(판 번호)
 const loadSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN)) || []); } catch { return new Set(); } };
 const saveSeen = (set) => { try { localStorage.setItem(SEEN, JSON.stringify([...set].slice(-500))); } catch { /* 저장이 막혀 있으면 넘어간다 */ } };
-const inbox = { days: 180, field: '전체', onlyImpact: false, list: null, listDays: 0, detail: {}, loading: new Set(), seenAtOpen: null };
+const inbox = { review: {}, reviewing: new Set(), days: 180, field: '전체', onlyImpact: false, list: null, listDays: 0, detail: {}, loading: new Set(), seenAtOpen: null };
 const PERIODS = [[90, '최근 3개월'], [180, '최근 6개월'], [365, '최근 1년'], [730, '최근 2년']];
 
 async function loadInbox(days) {
@@ -561,6 +561,54 @@ function impactTable(list) {
   return `<div class="table-wrap"><table><thead><tr><th>성북구 조례와 인용</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
 }
 
+// ---------- 알림 → 조례 AI 검토(조문 대조·개정 초안) ----------
+const rkey = (mst, ord) => `${mst}|${ord}`;
+function reviewHtml(key) {
+  if (inbox.reviewing.has(key)) return `<div class="notice" style="margin-top:12px"><strong>AI가 검토하는 중입니다 (보통 30~60초)</strong>법제처에서 개정 전후 조문과 현행 조례를 받아 조문을 대조하고 개정 초안을 만듭니다.${skeleton(3)}</div>`;
+  const r = inbox.review[key];
+  if (!r) return '';
+  const [mst, ord] = key.split('|');
+  const again = `<button class="btn small" data-act="ar-run" data-mst="${esc(mst)}" data-ord="${esc(ord)}" data-refresh="1">다시 검토</button>`;
+  if (r.error) return `<div class="notice danger" style="margin-top:12px"><strong>검토하지 못했습니다.</strong>${esc(r.error)}</div>${again}`;
+  if (r.source !== 'live') return `<div class="notice warn" style="margin-top:12px"><strong>AI 검토 결과가 없습니다.</strong>${esc(r.reason || '')}</div>${attemptsList(r)}${again}`;
+  const a = r.result, c = a.conclusion;
+  const rows = (a.comparisons || []).map((x) => `<tr><td><strong>${esc(x.article)}</strong></td><td><strong class="status">${esc(x.status)}</strong></td><td>${esc(x.reason)}</td></tr>`).join('');
+  const drafts = (a.drafts || []).map((d, n) => `<div class="card draft">
+      <h4>${esc(d.title)}</h4>
+      <p class="pos-label">개정 위치</p><p class="t1 position">${esc(d.position)}</p>
+      <div class="table-wrap"><table><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody>${(d.table || []).map((t) => `<tr><td class="pre">${esc(t.current)}</td><td class="pre">${esc(t.proposed)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="actions"><button class="btn small" data-act="ar-table" data-key="${esc(key)}" data-n="${n}">신구조문대비표 복사</button> <button class="btn small primary" data-act="ar-word" data-key="${esc(key)}" data-n="${n}">Word로 내려받기</button></div>
+      <dl class="short"><dt>개정 이유</dt><dd>${esc(d.reason)}</dd><dt>장단점</dt><dd>${esc(d.tradeoff)}</dd></dl>
+      <details class="more"><summary>개정 문안 전체 보기</summary><div class="law-text">${esc(d.amendment)}</div></details>
+    </div>`).join('');
+  return `<div class="ar-result">
+    <div class="card selected verdict">
+      <div class="verdict-top">${verdictBadge(c.verdictLabel || c.verdict, true)}<span class="t3">참고 의견입니다. 최종 판단은 담당자가 합니다.</span></div>
+      <p class="t1 target">${esc(c.target)}</p>
+      <p class="t2">${esc(c.headline)}</p>
+      ${c.delegation ? `<blockquote class="quote"><strong>위임 문구 (${esc(c.delegationArticle || '')})</strong><br>${esc(c.delegation)}</blockquote>` : ''}
+      <p class="t3">${tag('실시간')} ${tag(`${r.provider}가 답했습니다`)}${r.saved ? ` ${tag(r.saved.fromSaved ? '저장된 답' : '새로 받은 답')} 생성 ${esc(fmtAt(r.saved.at))}` : ''} ${again}</p>
+    </div>
+    <details open class="more"><summary>조례 조문별 대조 (${(a.comparisons || []).length}건)</summary>
+      <div class="table-wrap"><table><thead><tr><th>조례 조문</th><th>현행 조례 반영 여부</th><th>이유</th></tr></thead><tbody>${rows}</tbody></table></div></details>
+    <h4>개정 초안 ${(a.drafts || []).length}안 <span class="t3">참고용 · 최종 결정은 담당자</span></h4>
+    ${drafts}
+    <details class="more"><summary>법령이 바꾼 것과 확인할 점</summary><p>${esc(a.summary)}</p>${(a.cautions || []).length ? `<ul class="plain">${a.cautions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</details>
+    <details class="more"><summary>AI가 참고한 조문 (${(r.sources || []).length}건)</summary>${srcLinks(r.sources, '참고한 조문')}</details>
+    ${attemptsList(r)}
+  </div>`;
+}
+function reviewSection(d) {
+  if (!(d.targets || []).length) return '';
+  return `<div class="ai-review"><h4>AI 조문 대조와 개정 초안</h4>
+    <p class="t3">조례를 고르면 법제처에서 개정 전후 조문과 현행 조례를 받아 AI가 조문을 대조하고 개정 초안을 만듭니다(보통 30~60초). 서버의 인용 점검 결과를 함께 넘기고, AI 초안은 서버가 검사합니다.</p>
+    ${d.targets.map((t) => { const key = rkey(d.mst, t.mst); return `<div class="ar-block">
+      <div class="row ar-row"><strong>${esc(t.name.replace('서울특별시 성북구 ', ''))}</strong> ${tag(t.why)}
+        ${inbox.review[key] || inbox.reviewing.has(key) ? '' : `<button class="btn small primary" data-act="ar-run" data-mst="${esc(d.mst)}" data-ord="${esc(t.mst)}">AI로 검토</button>`}</div>
+      ${reviewHtml(key)}</div>`; }).join('')}
+  </div>`;
+}
+
 const segHtml = (segs) => (segs || []).map((x) => (x.t === 'same' ? esc(x.s) : `<mark class="${x.t}">${esc(x.s)}</mark>`)).join('');
 function alertBody(d) {
   if (!d) return `<div class="alert-body">${skeleton(3)}</div>`;
@@ -580,7 +628,7 @@ function alertBody(d) {
   </details>`;
   const reason = d.reason ? `<details class="more"><summary>개정 이유</summary><p class="pre">${esc(d.reason)}</p></details>` : '';
   const idx = d.index.pending ? `<p class="t3 warn-line">색인 뒤에 바뀐 성북구 조례 ${d.index.pending}개는 아직 다시 확인하지 못했습니다.</p>` : '';
-  return `<div class="alert-body">${impacts}${deleg}${changed}${reason}${idx}
+  return `<div class="alert-body">${impacts}${deleg}${reviewSection(d)}${changed}${reason}${idx}
     <p class="source">법제처 원문: <a href="${esc(d.link)}" target="_blank" rel="noopener">이번 판</a> · <a href="${esc(d.prevLink)}" target="_blank" rel="noopener">앞 판</a></p></div>`;
 }
 
@@ -627,6 +675,18 @@ async function fillDetails() {
   await Promise.all([worker(), worker(), worker()]);
   if (location.hash.startsWith('#inbox')) { if (inbox.onlyImpact) drawInboxList(); else { const st = document.getElementById('inbox-progress'); if (st) st.textContent = ''; } }
 }
+async function runAlertReview(mst, ord, refresh) {
+  const key = rkey(mst, ord);
+  if (inbox.reviewing.has(key)) return;
+  inbox.reviewing.add(key); delete inbox.review[key];
+  const a = (inbox.list?.alerts || []).find((x) => x.mst === mst) || (inbox.single?.mst === mst ? inbox.single : null);
+  if (a) updateCard(a);
+  try {
+    inbox.review[key] = await api('/api/alert-review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mst, ordinance: ord, refresh }), signal: AbortSignal.timeout(120000) });
+  } catch (e) { inbox.review[key] = { error: e.message }; }
+  inbox.reviewing.delete(key);
+  if (a && location.hash.startsWith('#inbox')) updateCard(a);
+}
 function updateCard(a) {
   const el = document.querySelector(`.alert-card[data-mst="${CSS.escape(a.mst)}"]`);
   if (!el) return;
@@ -638,7 +698,24 @@ function updateCard(a) {
   if (st) st.textContent = done < list.length ? `성북구 조례 영향 확인 중 (${done}/${list.length})` : '';
 }
 
+// 알림 하나만 보기: #inbox/<판 번호> (사례 화면에서 「알림함에서 이 개정 보기」로 온다)
+async function renderInboxSingle(mst) {
+  view.innerHTML = `<h2>알림함</h2><p class="core">개정 하나 보기</p>${linkBtn('#inbox', '알림함 전체 보기', '')}<div id="inbox-list" style="margin-top:16px">${skeleton(5)}</div>`;
+  try {
+    const d = inbox.detail[mst] || (inbox.detail[mst] = await api(`/api/alert?mst=${encodeURIComponent(mst)}`, { signal: AbortSignal.timeout(90000) }));
+    if (!location.hash.startsWith(`#inbox/${mst}`)) return;
+    if (d.error) { document.getElementById('inbox-list').innerHTML = `<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(d.error)}</div>`; return; }
+    const a = { mst: d.mst, name: d.name, kind: d.kind, promulgationNo: d.promulgationNo, promulgated: d.promulgated, enforced: d.enforced, changeType: d.changeType, upcoming: d.upcoming };
+    inbox.single = a;
+    document.getElementById('inbox-list').innerHTML = alertCard(a, new Set([a.mst]));
+    document.querySelector('.alert-more')?.setAttribute('open', '');
+  } catch (e) { document.getElementById('inbox-list').innerHTML = `<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
+}
+
 async function renderInbox() {
+  const one = location.hash.match(/^#inbox\/(\d+)/);
+  if (one) return renderInboxSingle(one[1]);
+  inbox.single = null;
   const fieldOpts = [['전체', '전체'], ...((inbox.list?.fields || [{ id: 'waste', label: '폐기물' }, { id: 'localtax-basic', label: '지방세기본법' }, { id: 'localtax', label: '지방세법' }]).map((f) => [f.id, f.label]))];
   view.innerHTML = `
     <h2>알림함</h2>
@@ -707,6 +784,13 @@ document.addEventListener('click', async (e) => {
   if (act === 'live') runLive(b.closest('[data-live]'), b.dataset.kind);
   if (act === 'close-first') { markHelpSeen(); document.getElementById('first-visit')?.remove(); }
   if (act === 'csv') exportCsv();
+  if (act === 'ar-run') runAlertReview(b.dataset.mst, b.dataset.ord, !!b.dataset.refresh);
+  if (act === 'ar-table' || act === 'ar-word') {
+    const r = inbox.review[b.dataset.key]; const d = r?.result?.drafts?.[Number(b.dataset.n)];
+    if (!d) return;
+    if (act === 'ar-word') download(`조례개정초안_${d.title.split('.')[0]}.doc`, draftHtml(r, d));
+    else { const { html, text } = compareTable(d); const ok = await copyRich(html, text); toast(ok ? '복사했습니다. 한글 문서에 붙여 넣으세요' : '복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.', ok ? 'ok' : 'danger'); }
+  }
   if (act === 'export') exportBoard();
   if (act === 'table-copy') {
     const r = state.analysis[state.selected]; const d = r?.result?.drafts?.[Number(b.dataset.n)];

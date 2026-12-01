@@ -11,6 +11,7 @@ export const PENDING = [];
 export const ITEMS = [
   {
     id: 'law-115',
+    alertMst: '200182', // 법률 제15292호
     verdictBadge: '반영 검토 (재량)',
     reviewLine: '구세 조례 제8조: 주택 재산세를 7월에 한꺼번에 걷는 기준 「10만원 이하」를 「20만원 이하」로 반영할지 검토',
     kind: '법률',
