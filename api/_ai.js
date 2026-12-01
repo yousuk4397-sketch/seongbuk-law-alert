@@ -44,13 +44,34 @@ const ANSWER_SCHEMA = {
   required: ['conclusion', 'summary', 'comparisons', 'drafts', 'cautions'],
 };
 
+// JSON 글자 안의 문자열에 줄바꿈·탭이 그대로 들어 있으면 JSON.parse 가 실패한다 → 문자열 안에서만 \\n 등으로 바꾼다
+export function repairJson(text) {
+  let out = '', inStr = false, esc = false;
+  for (const ch of String(text)) {
+    if (inStr) {
+      if (esc) { esc = false; out += ch; continue; }
+      if (ch === '\\') { esc = true; out += ch; continue; }
+      if (ch === '"') { inStr = false; out += ch; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') { out += '\\r'; continue; }
+      if (ch === '\t') { out += '\\t'; continue; }
+      out += ch;
+    } else {
+      if (ch === '"') inStr = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+export const parseLoose = (text) => { try { return JSON.parse(text); } catch { return JSON.parse(repairJson(text)); } };
+
 // 도구 답에서 목록·묶음이 글자(JSON 문자열)로 오는 경우가 있다 → 다시 목록·묶음으로 읽는다
-function unwrapStrings(obj) {
+export function unwrapStrings(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   const out = Array.isArray(obj) ? [] : {};
   for (const [k, v] of Object.entries(obj)) {
     let val = v;
-    if (typeof v === 'string' && /^\s*[[{]/.test(v)) { try { val = JSON.parse(v); } catch { /* 그냥 글자로 둔다 */ } }
+    if (typeof v === 'string' && /^\s*[[{]/.test(v)) { try { val = parseLoose(v); } catch { /* 그냥 글자로 둔다 */ } }
     out[k] = typeof val === 'object' ? unwrapStrings(val) : val;
   }
   return out;
@@ -116,7 +137,7 @@ export function parseJson(text) {
   const start = t.indexOf('{');
   const end = t.lastIndexOf('}');
   if (start < 0 || end < start) throw new Error('JSON 형식이 아님');
-  return JSON.parse(t.slice(start, end + 1));
+  return parseLoose(t.slice(start, end + 1)); // 글 형식 답(Groq·Gemini)도 줄바꿈이 섞이면 고쳐 읽는다
 }
 
 // 반환: { ok, provider, model, data, attempts:[{provider, ok, reason, ms}] }
