@@ -94,7 +94,8 @@ export default async function handler(req, res) {
   const check = (d) => {
     if (!d.conclusion?.headline || !d.conclusion?.verdict) return '결론 없음';
     if (!Array.isArray(d.comparisons) || !d.comparisons.length) return '조문 대조 없음';
-    if (!Array.isArray(d.drafts) || d.drafts.length < 2) return '초안이 2안 미만';
+    if (!Array.isArray(d.drafts)) return `초안 형식 오류(${typeof d.drafts}${typeof d.drafts === 'string' ? `: ${d.drafts.slice(0, 40)}` : ''})`;
+    if (d.drafts.length < 2) return `초안이 2안 미만(${d.drafts.length}안)`;
     if (d.drafts.some((x) => !x.amendment || !Array.isArray(x.table) || !x.table.length || !x.position)) return '초안 형식 부족';
     // 장면 2: 번호 충돌·상위 법령 위임 문장·단정 표현이 있으면 이 AI 답은 쓰지 않고 다음 AI로 넘긴다
     if (scene.checkDrafts) return checkDraft(d, usedNumbers);
