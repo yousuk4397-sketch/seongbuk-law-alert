@@ -77,7 +77,8 @@ export const SCENES = [
     citeCheck: s3.CITE_CHECK, // 조례가 인용한 시행령 항 번호를 개정 전후로 대조(서버 규칙, AI 아님)
     delegation: s3.DELEGATION,
     checkDrafts: true,
-    aiSlots: { Claude: 40000, Groq: 25000, Gemini: 20000 },
+    // Claude 가 40초 안에 답하지 못한 적이 있어 Claude 에 시간을 더 준다(합계 85초)
+    aiSlots: { Claude: 55000, Groq: 18000, Gemini: 12000 },
     compareColumn: '현행 조례 반영 여부',
     saveAnswers: true,
     live: s3.LIVE,
