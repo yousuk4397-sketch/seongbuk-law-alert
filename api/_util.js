@@ -18,9 +18,11 @@ export function scrubDeep(value) {
   return JSON.parse(scrub(JSON.stringify(value)));
 }
 
-export function send(res, code, obj) {
+// cache: Vercel 캐시에 둘 초(예: 3600). 주지 않으면 저장하지 않는다(no-store).
+export function send(res, code, obj, cache = 0) {
   const body = JSON.stringify(scrubDeep(obj));
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  const cc = cache && code === 200 ? `public, max-age=0, s-maxage=${cache}, stale-while-revalidate=${cache * 4}` : 'no-store';
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc });
   res.end(body);
 }
 

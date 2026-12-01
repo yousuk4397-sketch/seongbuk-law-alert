@@ -46,7 +46,7 @@ const fold = (summary, body, kind = '') => `<details class="note ${kind}"><summa
 const pendingNotice = (onlyItem) => {
   const list = state.data.pending || [];
   if (!list.length || (onlyItem && !onlyItem.pending)) return '';
-  return fold(`<b>확인 필요</b> ${list.length}건: 법 제14조의8 세부 기준(부령)`, list.map((x) => esc(x)).join('<br>'), 'warn');
+  return fold(`<b>확인 필요</b> ${list.length}건${state.data.pendingTitle ? `: ${esc(state.data.pendingTitle)}` : ''}`, list.map((x) => esc(x)).join('<br>'), 'warn');
 };
 const firstSentence = (t) => { const m = String(t || '').match(/^.*?[다요]\.(?=\s|$)/); return m ? m[0] : String(t || ''); };
 
@@ -61,11 +61,13 @@ function contextBar() {
 }
 
 /* ---------- 법제처 최신 확인 상자 ---------- */
+// 검색 대상 이름은 장면마다 다르다(서버가 보내 준 liveText)
+const lt = (k) => state.data.liveText?.[k] || '';
 const LIVE = {
-  history: { title: '법제처 변경이력에서 찾기', btn: () => `${state.data.baseDateLabel} 변경 법령 조회`, desc: () => `법제처에 등록된 ${state.data.baseDateLabel} 변경분 중에서 폐기물관리법과 하위 법령을 찾습니다.` },
-  compare: { title: '법제처 신구법 비교 목록', btn: '신구법 비교 목록 조회', desc: '법제처가 제공하는 폐기물관리법 시행규칙의 신구법 비교 목록을 가져옵니다. 오늘 기준 정보입니다.' },
+  history: { title: '법제처 변경이력에서 찾기', btn: () => `${state.data.baseDateLabel} 변경 법령 조회`, desc: () => `법제처에 등록된 ${state.data.baseDateLabel} 변경분 중에서 ${lt('history')}을 찾습니다.` },
+  compare: { title: '법제처 신구법 비교 목록', btn: '신구법 비교 목록 조회', desc: () => `법제처가 제공하는 ${lt('compare')}의 신구법 비교 목록을 가져옵니다. 오늘 기준 정보입니다.` },
   notice: { title: '개정 전 단계(입법예고) 열람', btn: '입법예고 조회', desc: '국민참여입법센터의 입법예고 목록을 가져옵니다. 현재 승인 대기라 조회되지 않을 수 있습니다.' },
-  ordin: { title: '조례의 최신 시행일', btn: '조례 시행일 조회', desc: '법제처에서 성북구 폐기물 관리 조례의 최신 시행일을 가져옵니다. 오늘 기준 정보입니다.' },
+  ordin: { title: '조례의 최신 시행일', btn: '조례 시행일 조회', desc: () => `법제처에서 ${lt('ordin')}의 최신 시행일을 가져옵니다. 오늘 기준 정보입니다.` },
 };
 function liveBox(kind) {
   const l = LIVE[kind];
@@ -110,6 +112,9 @@ function renderHelp() {
   view.innerHTML = `
     <h2>사용 방법</h2>
     <p class="lede">법령이 바뀌면, 고쳐야 할 성북구 조례 조문과 개정 초안을 알려 줍니다.</p>
+    <div class="notice"><strong>알림함 (맨 위 오른쪽)</strong>
+      폐기물관리법 · 지방세기본법 · 지방세법과 각 시행령 · 시행규칙이 개정되면, 바뀐 조문을 인용하는 성북구 조례를 법제처에서 바로 찾아 보여 줍니다.</div>
+    <p class="t2">아래 다섯 단계는 과거 사례로 보는 검토 흐름입니다.</p>
     <ol class="help-steps">${HELP_STEPS.map((x) => `
       <li class="card help-step">
         <span class="help-num" aria-hidden="true">${x.n}</span>
@@ -119,8 +124,7 @@ function renderHelp() {
       </li>`).join('')}
     </ol>
     <div class="notice"><strong>시연 기준일 (맨 위 오른쪽에서 고릅니다)</strong>
-      2019. 12. 31. 과거 사례: 조례 반영까지 645일 걸린 사례<br>
-      2026. 11. 12. 최근 사례: 오늘 시행된 개정</div>
+      ${state.data.scenes.map((x) => `${esc(x.label)} ${esc(x.name)}: ${esc(x.help)}`).join('<br>')}</div>
     <div class="notice warn"><strong>꼭 알아 둘 점</strong>
       <ul class="plain help-notes">
         <li>AI 판단은 참고용이며 최종 판단은 담당자가 합니다.</li>
@@ -181,13 +185,36 @@ function changeHunks(before, after) {
 const cut = (t, k = 60) => (t.length > k ? `${t.slice(0, k)}…` : t);
 function changeSummary(c) {
   // 자료 기준 요약이 있으면 그것을 쓴다(이번 개정과 무관한 변경이 섞이지 않게)
-  if (c.changeSummary) return `<div class="card change-sum"><h3>바뀐 곳 요약 <span class="t3">${c.changeSummary.length}곳 · 이번 개정(${esc(c.compare.after.source.match(/법률 제\d+호/)?.[0] || '')}) 기준</span></h3><ul>${c.changeSummary.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+  if (c.changeSummary) return `<div class="card change-sum"><h3>바뀐 곳 요약 <span class="t3">${c.changeSummary.length}곳 · 이번 개정(${esc(c.compare.after.source.match(/(?:법률|대통령령|[가-힣]*부령) 제\d+호/)?.[0] || '')}) 기준</span></h3><ul>${c.changeSummary.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
   const h = changeHunks(c.compare.before.body, c.compare.after.body);
   if (!h.length) return '';
   const line = (x) => (x.del && x.add ? `<li><del>${esc(cut(x.del))}</del> → <ins>${esc(cut(x.add))}</ins></li>`
     : x.add ? `<li><span class="k">추가</span> <ins>${esc(cut(x.add))}</ins></li>` : `<li><span class="k">삭제</span> <del>${esc(cut(x.del))}</del></li>`);
   return `<div class="card change-sum"><h3>바뀐 곳 요약 <span class="t3">${h.length}곳${h.length > 3 ? ' 중 3곳' : ''}</span></h3><ul>${h.slice(0, 3).map(line).join('')}</ul>${h.length > 3 ? `<p class="t3">나머지 ${h.length - 3}곳은 아래 전체 조문에서 볼 수 있습니다.</p>` : ''}</div>`;
 }
+// 인용 항 점검(장면 3): 조례가 인용한 상위 법령의 항이 개정 뒤에도 같은 내용을 가리키는지. 서버가 규칙으로 비교한다(AI 아님).
+const CITE_BADGE = { warn: ['정비 검토', 'v-review'], check: ['확인 필요', 'v-check'], ok: ['그대로', 'v-ok'] };
+function citeCard(list) {
+  if (!(list || []).length) return '';
+  const warn = list.filter((x) => x.level === 'warn').length;
+  const row = (x) => {
+    const [t, cls] = CITE_BADGE[x.level] || CITE_BADGE.check;
+    return `<tr>
+      <td><strong>${esc(x.article)}${x.paragraph ? ` ${esc(x.paragraph)}` : ''}</strong><br><span class="t3">「${esc(x.cited)}」</span></td>
+      <td><span class="badge verdict-badge ${cls}">${esc(t)}</span><br><strong class="status">${esc(x.status)}</strong></td>
+      <td>${esc(x.suggestion)}
+        <details class="more"><summary>개정 전후 항 보기</summary>
+          <p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>
+          <p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>
+          ${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)} ${tag('같은 내용이 옮겨 간 곳')}</p>` : ''}
+        </details></td></tr>`;
+  };
+  return `<div class="card cite-check">
+    <h3>조례가 인용한 항 점검 <span class="t3">인용 ${list.length}곳 중 정비 검토 ${warn}곳 · 서버가 개정 전후 조문을 비교 (AI 아님)</span></h3>
+    <div class="table-wrap"><table><thead><tr><th>조례 조문과 인용</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>
+  </div>`;
+}
+
 async function renderS2() {
   if (!state.selected) return needItem();
   const i = item();
@@ -212,7 +239,7 @@ async function renderS2() {
       const n = c.changeSummary ? c.changeSummary.length : changeHunks(c.compare.before.body, c.compare.after.body).length;
       core = `${esc(i.lawName)} ${esc(i.article)}: ${esc(i.change)}, 바뀐 곳 ${n}곳`;
       const legend2 = c.baseNote ? '<p class="legend"><mark class="add">초록 밑줄</mark> 새로 생긴 내용 · <mark class="del">빨간 취소선</mark> 없어진 내용 · <mark class="other">회색</mark> 이번 개정과 무관한 변경(정부조직 개편·표기 차이)</p>' : legend;
-      body = `${changeSummary(c)}${dates}${legend2}${c.baseNote ? `<p class="base-note">${esc(c.baseNote)}</p>` : ''}<div class="cols">${box('바뀌기 전', c.compare.before)}${box('바뀐 후', c.compare.after)}</div>`;
+      body = `${citeCard(c.citations)}${changeSummary(c)}${dates}${legend2}${c.baseNote ? `<p class="base-note">${esc(c.baseNote)}</p>` : ''}<div class="cols">${box('바뀌기 전', c.compare.before)}${box('바뀐 후', c.compare.after)}</div>`;
     }
     view.innerHTML = `
       <h2>신구법 비교</h2>
@@ -275,6 +302,7 @@ async function renderS3() {
         ${r.reason ? `<p class="t3 warn-line"><b>${r.checkFailed ? 'AI 초안 검사' : 'AI 응답 실패'}:</b> ${esc(r.reason)}</p>` : ''}
       </div>
       ${baseWarn()}
+      ${citeCard(r.citations)}
       <details open class="more"><summary>조례 조문별 대조 (${(a.comparisons || []).length}건)</summary>
         <div class="table-wrap"><table><thead><tr><th>조례 조문</th><th>${esc(state.data.compareColumn || '위임 사항')}</th><th>이유</th></tr></thead><tbody>${rows}</tbody></table></div></details>
       <details class="more"><summary>법령이 바꾼 것과 확인할 점</summary>
@@ -479,6 +507,166 @@ function needItem() {
   view.innerHTML = `<h2>항목을 먼저 고르세요</h2><div class="notice"><strong>선택한 항목이 없습니다.</strong>검토 필요 목록에서 항목을 고르면 이 단계를 볼 수 있습니다.</div>${linkBtn('#s1', '검토 필요 목록으로 이동')}`;
 }
 
+/* ---------- 알림함: 감시 법령 개정 → 성북구 조례 영향 (법제처 실시간, 서버 규칙 판정) ---------- */
+const SEEN = 'seongbuk-inbox-seen'; // 이 브라우저에서 이미 본 알림(판 번호)
+const loadSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN)) || []); } catch { return new Set(); } };
+const saveSeen = (set) => { try { localStorage.setItem(SEEN, JSON.stringify([...set].slice(-500))); } catch { /* 저장이 막혀 있으면 넘어간다 */ } };
+const inbox = { days: 180, field: '전체', onlyImpact: false, list: null, listDays: 0, detail: {}, loading: new Set(), seenAtOpen: null };
+const PERIODS = [[90, '최근 3개월'], [180, '최근 6개월'], [365, '최근 1년'], [730, '최근 2년']];
+
+async function loadInbox(days) {
+  if (inbox.list && inbox.listDays === days) return inbox.list;
+  inbox.list = await api(`/api/alerts?days=${days}`, { signal: AbortSignal.timeout(60000) });
+  inbox.listDays = days;
+  return inbox.list;
+}
+
+// 맨 위 「알림함」 링크의 새 알림 수
+async function updateInboxBadge() {
+  try {
+    const l = await loadInbox(inbox.days);
+    const seen = loadSeen();
+    const n = (l.alerts || []).filter((a) => !seen.has(a.mst)).length;
+    const b = document.getElementById('inbox-count');
+    if (b) { b.textContent = n ? String(n) : ''; b.hidden = !n; b.setAttribute('aria-label', `새 알림 ${n}건`); }
+  } catch { /* 배지는 없어도 된다 */ }
+}
+
+function impactBadge(d) {
+  if (!d) return `<span class="badge verdict-badge v-check">확인 중</span>`;
+  if (d.error) return `<span class="badge verdict-badge v-check">확인 못 함</span>`;
+  const s = d.summary;
+  const out = [];
+  if (s.warn) out.push(`<span class="badge verdict-badge v-review">조례 정비 검토 ${s.warn}</span>`);
+  if (s.check) out.push(`<span class="badge verdict-badge v-check">확인 필요 ${s.check}</span>`);
+  if (s.delegations) out.push(`<span class="badge verdict-badge v-discretion">조례 위임 조문 ${s.delegations}</span>`);
+  if (!out.length) out.push('<span class="badge verdict-badge v-ok">성북구 조례 영향 없음</span>');
+  return out.join(' ');
+}
+
+function impactTable(list) {
+  const row = (x) => {
+    const [t, cls] = CITE_BADGE[x.level] || CITE_BADGE.check;
+    return `<tr>
+      <td><strong>${esc(x.ordinance.name.replace('서울특별시 성북구 ', ''))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」 인용</span></td>
+      <td><span class="badge verdict-badge ${cls}">${esc(t)}</span><br><strong class="status">${esc(x.status)}</strong></td>
+      <td>${esc(x.suggestion)}
+        <details class="more"><summary>조례 문장과 개정 전후 보기</summary>
+          <p class="kv"><b>조례</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>
+          ${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}
+          ${x.after ? `<p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>` : ''}
+          ${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)} ${tag('같은 내용이 옮겨 간 곳')}</p>` : ''}
+        </details></td></tr>`;
+  };
+  return `<div class="table-wrap"><table><thead><tr><th>성북구 조례와 인용</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
+}
+
+const segHtml = (segs) => (segs || []).map((x) => (x.t === 'same' ? esc(x.s) : `<mark class="${x.t}">${esc(x.s)}</mark>`)).join('');
+function alertBody(d) {
+  if (!d) return `<div class="alert-body">${skeleton(3)}</div>`;
+  if (d.error) return `<div class="alert-body"><div class="notice danger"><strong>자세한 내용을 가져오지 못했습니다.</strong>${esc(d.error)}</div></div>`;
+  const s = d.summary;
+  const impacts = d.impacts.length
+    ? `<h4>성북구 조례 영향 (${s.ordinances}개 조례, ${d.impacts.length}곳)</h4>${impactTable(d.impacts)}`
+    : '<p class="t2">이번에 바뀐 조문을 직접 인용한 성북구 조례 조문은 없습니다.</p>';
+  const deleg = d.delegations.length ? `<h4>조례에 맡긴 조문이 바뀌었습니다</h4>
+    <p class="t3">법령이 「조례로 정한다」고 맡긴 조문입니다. 성북구 조례가 직접 인용하지 않아도 새로 정할 사항이 생겼을 수 있습니다.</p>
+    <ul class="plain">${d.delegations.map((x) => `<li><b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${tag(x.kind)} ${esc(x.sentence)}</li>`).join('')}</ul>
+    ${d.related.length ? `<p class="t3">이 법령을 인용하는 성북구 조례: ${d.related.map((r) => `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.name.replace('서울특별시 성북구 ', ''))}</a>`).join(', ')}</p>` : ''}` : '';
+  const changed = `<details class="more"><summary>바뀐 조문 ${d.changed.length}개 보기</summary>
+    ${d.changed.length ? `<p class="legend"><mark class="add">초록 밑줄</mark> 새로 생긴 내용 · <mark class="del">빨간 취소선</mark> 없어진 내용 · 비교: ${esc(d.prevLabel)} → 이번 판</p>` : '<p class="t3">법제처가 이번 판에서 바뀐 것으로 표시한 조문이 없습니다(제목·부칙만 바뀐 개정일 수 있습니다).</p>'}
+    ${d.changed.map((c) => `<details class="more changed-art"><summary>${esc(c.article)}${c.title ? `(${esc(c.title)})` : ''} ${tag(c.kind)}${c.movedFrom ? ` ${tag(`${c.movedFrom}에서 이동`)}` : ''}</summary>
+      ${c.diff ? `<div class="cols"><div class="law-text">${segHtml(c.diff.before) || '(없음)'}</div><div class="law-text">${segHtml(c.diff.after)}</div></div>` : '<p class="t3">조문이 많아 비교는 법제처 원문에서 보세요.</p>'}</details>`).join('')}
+  </details>`;
+  const reason = d.reason ? `<details class="more"><summary>개정 이유</summary><p class="pre">${esc(d.reason)}</p></details>` : '';
+  const idx = d.index.pending ? `<p class="t3 warn-line">색인 뒤에 바뀐 성북구 조례 ${d.index.pending}개는 아직 다시 확인하지 못했습니다.</p>` : '';
+  return `<div class="alert-body">${impacts}${deleg}${changed}${reason}${idx}
+    <p class="source">법제처 원문: <a href="${esc(d.link)}" target="_blank" rel="noopener">이번 판</a> · <a href="${esc(d.prevLink)}" target="_blank" rel="noopener">앞 판</a></p></div>`;
+}
+
+function alertCard(a, seen) {
+  const d = inbox.detail[a.mst];
+  return `<div class="card alert-card" data-mst="${esc(a.mst)}">
+    <div class="item-head"><h3 class="t1">${esc(a.name)} <span class="t3">${esc(a.kind)} 제${esc(a.promulgationNo)}호</span></h3>
+      <div class="alert-badges">${impactBadge(d)}</div></div>
+    <p class="t2">${esc(a.changeType)} · 공포 ${esc(a.promulgated)} · 시행 ${esc(a.enforced)}${a.upcoming ? ` ${tag('시행 예정')}` : ''}${seen.has(a.mst) ? '' : ` <span class="badge new-badge">새 알림</span>`}${d && !d.error ? ` · 바뀐 조문 ${d.summary.changed}개` : ''}</p>
+    <details class="more alert-more" data-mst="${esc(a.mst)}"${d && !d.error && (d.summary.warn || d.summary.check) ? ' open' : ''}><summary>자세히</summary>${alertBody(d)}</details>
+  </div>`;
+}
+
+function visibleAlerts() {
+  const l = inbox.list?.alerts || [];
+  return l.filter((a) => (inbox.field === '전체' || a.field === inbox.field))
+    .filter((a) => { if (!inbox.onlyImpact) return true; const d = inbox.detail[a.mst]; return !d || d.error || d.summary.warn || d.summary.check || d.summary.delegations; });
+}
+
+function drawInboxList() {
+  const box = document.getElementById('inbox-list');
+  if (!box) return;
+  const list = visibleAlerts();
+  const seen = inbox.seenAtOpen || loadSeen();
+  box.innerHTML = list.length ? list.map((a) => alertCard(a, seen)).join('') : '<div class="notice"><strong>조건에 맞는 개정이 없습니다.</strong>기간을 늘리거나 분야를 바꿔 보세요.</div>';
+  const done = list.filter((a) => inbox.detail[a.mst]).length;
+  const st = document.getElementById('inbox-progress');
+  if (st) st.textContent = done < list.length ? `성북구 조례 영향 확인 중 (${done}/${list.length})` : '';
+}
+
+// 알림마다 자세한 내용을 3개씩 차례로 받는다(받은 것은 Vercel 캐시에 하루 남는다)
+async function fillDetails() {
+  const todo = visibleAlerts().filter((a) => !inbox.detail[a.mst] && !inbox.loading.has(a.mst));
+  let i = 0;
+  const worker = async () => {
+    while (i < todo.length) {
+      const a = todo[i++];
+      inbox.loading.add(a.mst);
+      try { inbox.detail[a.mst] = await api(`/api/alert?mst=${encodeURIComponent(a.mst)}`, { signal: AbortSignal.timeout(90000) }); } catch (e) { inbox.detail[a.mst] = { error: e.message }; }
+      inbox.loading.delete(a.mst);
+      if (location.hash.startsWith('#inbox')) updateCard(a);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (location.hash.startsWith('#inbox')) { if (inbox.onlyImpact) drawInboxList(); else { const st = document.getElementById('inbox-progress'); if (st) st.textContent = ''; } }
+}
+function updateCard(a) {
+  const el = document.querySelector(`.alert-card[data-mst="${CSS.escape(a.mst)}"]`);
+  if (!el) return;
+  const wasOpen = el.querySelector('.alert-more')?.open;
+  el.outerHTML = alertCard(a, inbox.seenAtOpen || loadSeen());
+  if (wasOpen) document.querySelector(`.alert-more[data-mst="${CSS.escape(a.mst)}"]`)?.setAttribute('open', '');
+  const list = visibleAlerts(); const done = list.filter((x) => inbox.detail[x.mst]).length;
+  const st = document.getElementById('inbox-progress');
+  if (st) st.textContent = done < list.length ? `성북구 조례 영향 확인 중 (${done}/${list.length})` : '';
+}
+
+async function renderInbox() {
+  const fieldOpts = [['전체', '전체'], ...((inbox.list?.fields || [{ id: 'waste', label: '폐기물' }, { id: 'localtax-basic', label: '지방세기본법' }, { id: 'localtax', label: '지방세법' }]).map((f) => [f.id, f.label]))];
+  view.innerHTML = `
+    <h2>알림함</h2>
+    <p class="core">감시 법령이 개정되면, 바뀐 조문을 인용하는 성북구 조례를 찾아 알려 드립니다.</p>
+    ${fold('<b>감시 법령 9개</b> 폐기물관리법 · 지방세기본법 · 지방세법과 각 시행령 · 시행규칙', `법제처(국가법령정보센터)에서 개정을 확인하고, 이번 판에서 바뀐 조문을 성북구 조례가 인용하는지 서버가 규칙으로 판정합니다(AI 아님).<br>· <b>조례 정비 검토</b>: 조례가 인용한 항이 다른 항으로 옮겨졌거나 내용이 바뀜<br>· <b>확인 필요</b>: 문구가 일부 바뀌었거나, 조례가 개정 뒤에 고쳐져 맞게 인용했는지 확인할 곳<br>· <b>조례 위임 조문</b>: 법령이 「조례로 정한다」고 맡긴 조문이 바뀜<br>최종 판단은 담당자가 법령과 조례 원문으로 합니다.`)}
+    <div class="toolbar">
+      <div class="field"><label for="in-period">기간 (공포일)</label><select id="in-period">${PERIODS.map(([d, t]) => `<option value="${d}"${d === inbox.days ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="field"><label for="in-field">분야</label><select id="in-field">${fieldOpts.map(([v, t]) => `<option value="${esc(v)}"${v === inbox.field ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div class="field"><label class="check"><input type="checkbox" id="in-only"${inbox.onlyImpact ? ' checked' : ''}> 영향 있는 것만</label></div>
+    </div>
+    <p class="t3" id="inbox-progress" aria-live="polite"></p>
+    <div id="inbox-list">${skeleton(5)}</div>`;
+  try {
+    const l = await loadInbox(inbox.days);
+    if (!location.hash.startsWith('#inbox')) return;
+    if (l.error) { document.getElementById('inbox-list').innerHTML = `<div class="notice danger"><strong>개정을 확인하지 못했습니다.</strong>${esc(l.error)}</div>`; return; }
+    inbox.seenAtOpen = loadSeen();
+    drawInboxList();
+    const head = document.querySelector('#view .core');
+    if (head) head.insertAdjacentHTML('afterend', `<p class="t3">${esc(l.from)} 이후 공포된 개정 ${l.alerts.length}건 · 법제처 확인 ${esc(fmtAt(l.checkedAt))}${(l.errors || []).length ? ` · 확인 못 한 법령: ${l.errors.map((e) => esc(e.name)).join(', ')}` : ''}</p>`);
+    // 이번에 본 알림은 「새 알림」에서 뺀다(화면을 다시 그릴 때까지는 표시를 남겨 둔다)
+    const seen = loadSeen(); l.alerts.forEach((a) => seen.add(a.mst)); saveSeen(seen); updateInboxBadge();
+    fillDetails();
+  } catch (e) {
+    document.getElementById('inbox-list').innerHTML = `<div class="notice danger"><strong>알림을 불러오지 못했습니다.</strong>${esc(e.message)}</div>`;
+  }
+}
+
 /* ---------- 시연 기준일(장면) 고르기 ---------- */
 async function loadScene(id) {
   state.data = await api(`/api/cases?scene=${encodeURIComponent(id)}`);
@@ -496,12 +684,16 @@ function renderSceneSelect() {
 const RENDER = { 1: renderS1, 2: renderS2, 3: renderS3, 4: renderS4, 5: renderS5 };
 async function route() {
   const help = location.hash === '#help';
-  const n = help ? 0 : Number((location.hash.match(/#s(\d)/) || [])[1]) || 1;
+  const isInbox = location.hash.startsWith('#inbox');
+  const n = help || isInbox ? 0 : Number((location.hash.match(/#s(\d)/) || [])[1]) || 1;
+  const il = document.getElementById('inbox-link');
+  if (isInbox) il?.setAttribute('aria-current', 'page'); else il?.removeAttribute('aria-current');
   document.querySelectorAll('#step-nav a').forEach((a) => {
     if (Number(a.dataset.step) === n) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current');
   });
   const hl = document.getElementById('help-link');
   if (help) hl.setAttribute('aria-current', 'page'); else hl.removeAttribute('aria-current');
+  if (isInbox) { await renderInbox(); window.scrollTo(0, 0); return; }
   if (!state.data) return;
   await (help ? renderHelp() : RENDER[n]());
   window.scrollTo(0, 0);
@@ -563,6 +755,9 @@ document.addEventListener('change', async (e) => {
     }
     return;
   }
+  if (t.id === 'in-period') { inbox.days = Number(t.value); renderInbox(); return; }
+  if (t.id === 'in-field') { inbox.field = t.value; drawInboxList(); fillDetails(); return; }
+  if (t.id === 'in-only') { inbox.onlyImpact = t.checked; drawInboxList(); return; }
   if (t.id === 'f-status') { state.filter.status = t.value; document.getElementById('board-list').innerHTML = boardListHtml(); return; }
   if (t.id === 'f-sort') { state.filter.sort = t.value; document.getElementById('board-list').innerHTML = boardListHtml(); return; }
   if (t.id === 'import-file') {
@@ -595,10 +790,12 @@ window.addEventListener('hashchange', route);
 (async function init() {
   view.innerHTML = skeleton(5);
   try {
+    updateInboxBadge();
     await loadScene(state.scene);
     renderSceneSelect();
     route();
   } catch (e) {
+    if (location.hash.startsWith('#inbox')) { route(); return; }
     view.innerHTML = `<div class="notice danger"><strong>목록을 불러오지 못했습니다.</strong>${esc(e.message)} 서버가 실행 중인지 확인하세요.</div>`;
   }
 })();

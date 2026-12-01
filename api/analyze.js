@@ -1,11 +1,12 @@
 // 조문 대조·결론·개정 초안: 검색된 조문으로만 답하게 하고, 어느 AI가 답했는지 남긴다.
 import { send, readBody, getQuery } from './_util.js';
-import { askAI } from './_ai.js';
+import { askAI, repairJson } from './_ai.js';
 import { ORDINANCE } from './_case.js';
 import { getScene } from './_scenes.js';
 import { loadAnswer, saveAnswer, storageKind } from './_store.js';
 import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { loadData, findChunk, findChunkById, searchChunks, publicChunk, articleList } from './_docs.js';
+import { checkCitations, citationLines, splitParagraphs, hoText } from './_citecheck.js';
 
 const LAW = { number: '법률 제16318호', article: '제14조의5' };
 const RULE = { number: '환경부령 제843호', article: '제16조의3' };
@@ -77,24 +78,45 @@ export default async function handler(req, res) {
   };
   // 장면 2: 현행 조례 전체 조문 번호 목록(삭제된 번호 포함)과 조례 작성 규칙을 함께 넘긴다
   const index = scene.articleIndex ? loadData(scene.articleIndex) : null;
-  const usedNumbers = index ? index.조문.map((a) => a.번호) : [];
+  // 번호 충돌 검사에 쓸 이미 쓰인 조문 번호: 조문 목록 파일이 없으면 조례 조각에서 뽑는다
+  const usedNumbers = index ? index.조문.map((a) => a.번호)
+    : articleList(ord.number).map((a) => a.match(/^제\d+조(?:의\d+)?/)?.[0]).filter(Boolean);
+  // 인용 항 번호 검사(장면 3): AI와 상관없이 서버 규칙으로 먼저 찾고, AI에게도 결과를 넘긴다
+  const citations = scene.citeCheck ? checkCitations(scene.citeCheck) : [];
+  const citeText = citations.length ? `[인용 항 점검 결과] (서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다)\n${citationLines(citations)}\n\n` : '';
   const ordList = index
     ? `${index.조문.map((a) => (a.삭제 ? `${a.번호}(삭제)` : a.번호)).join(' / ')}\n(${index.번호}, 시행 ${index.시행일}, 조문 ${index.조문수}개. 「삭제」도 이미 쓰인 번호)` // 번호만 넘긴다(글자 수를 줄여 시간 안에 답하게)
     : articleList(ord.number).join(' / ');
   const rules = scene.writingRules ? `[조례 작성 규칙]\n${scene.writingRules.map((x) => `- ${x}`).join('\n')}\n\n` : '';
-  const user = `[검토할 법령 변경]\n${basis.item}\n\n[연결 조례] ${ord.name} (${ord.label}, ${ord.state})\n\n[조례 조문 목록]\n${ordList}\n\n${rules}[검색된 조문]\n` +
+  const user = `[검토할 법령 변경]\n${basis.item}\n\n[연결 조례] ${ord.name} (${ord.label}, ${ord.state})\n\n[조례 조문 목록]\n${ordList}\n\n${rules}${citeText}[검색된 조문]\n` +
     chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.meta['문서 종류']}\n출처: ${c.meta['화면용 출처']}\n${c.body.slice(0, 2000)}`).join('\n\n---\n\n');
 
   const check = (d) => {
     if (!d.conclusion?.headline || !d.conclusion?.verdict) return '결론 없음';
     if (!Array.isArray(d.comparisons) || !d.comparisons.length) return '조문 대조 없음';
-    if (!Array.isArray(d.drafts) || d.drafts.length < 2) return '초안이 2안 미만';
+    if (!Array.isArray(d.drafts)) {
+      // 글자로 온 초안 목록이 어디서 깨졌는지 남긴다(원인 찾기용)
+      let where = '';
+      if (typeof d.drafts === 'string') { try { JSON.parse(repairJson(d.drafts)); } catch (e) { const pos = Number((String(e.message).match(/position (\d+)/) || [])[1]); where = Number.isFinite(pos) ? ` @${pos}/${d.drafts.length}: …${d.drafts.slice(Math.max(0, pos - 25), pos + 15)}…` : ` ${String(e.message).slice(0, 40)}`; } }
+      return `초안 형식 오류(${typeof d.drafts}${where})`;
+    }
+    if (d.drafts.length < 2) return `초안이 2안 미만(${d.drafts.length}안)`;
     if (d.drafts.some((x) => !x.amendment || !Array.isArray(x.table) || !x.table.length || !x.position)) return '초안 형식 부족';
     // 장면 2: 번호 충돌·상위 법령 위임 문장·단정 표현이 있으면 이 AI 답은 쓰지 않고 다음 AI로 넘긴다
     if (scene.checkDrafts) return checkDraft(d, usedNumbers);
     return '';
   };
   const r = await askAI(SYSTEM, user, check, { slots: scene.aiSlots });
+  // 위임 문구를 원문 항에서 그대로 가져오는 장면(장면 3)
+  const withDelegation = (res) => {
+    if (!scene.delegation) return res;
+    const dl = scene.delegation;
+    let p = splitParagraphs(findChunk(dl.spec)?.body || '')[dl.paragraph] || '';
+    if (dl.ho) p = hoText(p, `제${dl.ho}호`); // 호까지 가리키면 그 호만
+    if (dl.fromText && p.includes(dl.fromText)) p = p.slice(p.indexOf(dl.fromText) + dl.fromText.length); // 「다만,」 뒤 단서만
+    const text = p.replace(/^[①-⑳]\s*/, '').replace(/\s*<[^>]*>/g, '').trim();
+    return text ? { ...res, conclusion: { ...res.conclusion, delegation: text, delegationArticle: scene.delegation.label } } : res;
+  };
   const mapSources = (ids) => (Array.isArray(ids) ? ids : []).map((id) => allowed.get(id)).filter(Boolean).map(cut);
   const allSources = chunks.map((c) => cut(publicChunk(c, 0, scene.id)));
 
@@ -109,7 +131,8 @@ export default async function handler(req, res) {
         : 'AI 세 곳 모두 응답하지 못했습니다. 시연 값(예시)을 보여 줍니다.',
       attempts: r.attempts,
       basis,
-      result: scene.demoAnalysis(item.id),
+      result: withDelegation(scene.demoAnalysis(item.id)),
+      citations,
       sources: allSources,
     });
   }
@@ -127,17 +150,21 @@ export default async function handler(req, res) {
     conclusion.delegation = quote.replace(/^다만,\s*/, '');
     conclusion.delegationArticle = '폐기물관리법 시행규칙 제16조의3 제2항 제3호 단서';
   }
-  const result = {
+  const result = withDelegation({
     conclusion,
     summary: d.summary || '',
     comparisons: (d.comparisons || [])
       .filter((c) => !/관련 없|해당 없/.test(`${c.status}${c.reason}`.slice(0, 40)))
       .map((c) => ({ ...c, sources: mapSources(c.sources) })),
-    drafts: d.drafts.slice(0, 3).map((x) => ({ ...x, sources: mapSources(x.sources) })),
+    // AI가 줄바꿈을 글자 「\n」으로 보낸 경우 실제 줄바꿈으로
+    drafts: d.drafts.slice(0, 3).map((x) => {
+      const nl = (t) => String(t ?? '').replace(/\\n/g, '\n');
+      return { ...x, amendment: nl(x.amendment), table: (x.table || []).map((r) => ({ current: nl(r.current), proposed: nl(r.proposed) })), sources: mapSources(x.sources) };
+    }),
     // 자료에서 아직 확인되지 않은 것은 AI 답과 별도로 「확인할 점」 맨 앞에 붙인다
     cautions: [...scene.pending, ...(d.cautions || [])],
-  };
-  const response = { source: 'live', provider: r.provider, model: r.model, attempts: r.attempts, basis, result, sources: allSources };
+  });
+  const response = { source: 'live', provider: r.provider, model: r.model, attempts: r.attempts, basis, result, citations, sources: allSources };
   if (scene.saveAnswers) {
     // AI가 실제로 답한 것만 저장한다(시연 값은 저장하지 않는다)
     const savedAt = new Date().toISOString();

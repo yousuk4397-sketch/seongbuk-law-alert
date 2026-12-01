@@ -38,7 +38,7 @@ export function upperDelegation(draft) {
   return [...new Set(text.match(DELEGATE) || [])];
 }
 
-const ACTIONS = '(?:반영|개정|신설|정비|보완|마련|수정)';
+const ACTIONS = '(?:반영|개정|신설|정비|보완|마련|수정|조정|변경)';
 const ASSERT = new RegExp([
   // 「반드시 고쳐야 하는 것은 아닙니다」, 「반드시 고쳐야 하는지는」처럼 부정·물음이면 단정이 아니다
   '반드시(?![^.]{0,25}(?:아니|아닙|아님|않|는지|인지))',
@@ -51,6 +51,19 @@ export function assertive(d) {
   return [...new Set(texts.flatMap((t) => String(t || '').match(ASSERT) || []).map((s) => s.trim()))];
 }
 
+// ④ 개정 위치 불분명: 「제8조(납기)」처럼 조문 이름만 쓰고 어떻게 고치는지(「…로 한다」, 「신설한다」 등)가 없다
+export function vaguePosition(draft) {
+  const p = String(draft.position || '').trim();
+  return /(?:한다|신설|삭제|이동|옮긴다|추가|바꾼다|고친다)/.test(p) ? '' : p.slice(0, 30);
+}
+
+// ⑤ 조례 안의 자기 위임: 조례 문안에 「조례로 정하는 바에 따라」처럼 조례가 조례에 맡기는 문장
+const SELF = /조례로\s*정하는\s*바에\s*따라|조례로\s*정한다/g;
+export function selfDelegation(draft) {
+  const text = [draft.amendment, ...(draft.table || []).map((r) => r.proposed)].join('\n');
+  return [...new Set(text.match(SELF) || [])];
+}
+
 // 반환: 문제가 없으면 '', 있으면 「검사: …」 한 줄(어느 AI가 왜 탈락했는지 화면에 그대로 보인다)
 export function checkDraft(d, used) {
   const problems = [];
@@ -58,9 +71,13 @@ export function checkDraft(d, used) {
   if (conflicts.length) problems.push(`번호 충돌(${[...new Set(conflicts)].join(', ')})`);
   const deleg = (d.drafts || []).flatMap(upperDelegation);
   if (deleg.length) problems.push(`상위 법령 위임 문장(${[...new Set(deleg)].join(', ')})`);
+  const vague = (d.drafts || []).map(vaguePosition).filter(Boolean);
+  if (vague.length) problems.push(`개정 위치 불분명(${vague.join(', ')})`);
+  const self = (d.drafts || []).flatMap(selfDelegation);
+  if (self.length) problems.push(`조례 안의 자기 위임(${[...new Set(self)].join(', ')})`);
   const strong = assertive(d);
   if (strong.length) problems.push(`단정 표현(${strong.join(', ')})`);
   return problems.length ? `검사: ${problems.join(' / ')}` : '';
 }
 
-export const CHECK_LABELS = ['번호 충돌', '상위 법령 위임 문장', '단정 표현'];
+export const CHECK_LABELS = ['번호 충돌', '상위 법령 위임 문장', '개정 위치 불분명', '조례 안의 자기 위임', '단정 표현'];

@@ -177,6 +177,8 @@ table.mini td { border: 0; padding: 2px 0; }
 .verdict-badge.v-review { color: var(--warning); border-color: var(--warning); background: #FFF6EA; }
 .verdict-badge.v-discretion { color: var(--primary-60); border-color: var(--primary-50); background: var(--primary-10); }
 .verdict-badge.v-check { color: var(--fg-2); border-color: var(--gray-50); background: var(--gray-10); }
+.verdict-badge.v-ok { color: var(--fg-2); border-color: var(--gray-30, #ccc); background: transparent; }
+.cite-check td .more { margin-top: 8px; }
 .verdict-badge.big { font-size: 15px; padding: 4px 10px; }
 
 /* 목록 카드 */
@@ -223,3 +225,14 @@ dl.short dd { margin: 0; color: var(--fg-2); }
 /* 이번 개정과 무관한 변경(정부조직 개편·표기 차이): 회색 */
 mark.other { background: var(--gray-20); color: var(--fg-2); text-decoration: underline dotted; text-decoration-color: var(--gray-60); }
 .base-note { font-size: 14px; font-weight: 700; color: var(--fg-2); margin: 0 0 8px; }
+
+/* 알림함 */
+.count-badge { display: inline-flex; min-width: 22px; height: 22px; padding: 0 6px; margin-left: 4px; border-radius: 11px; background: var(--danger); color: #fff; font-size: 13px; font-weight: 700; align-items: center; justify-content: center; text-decoration: none; }
+.count-badge[hidden] { display: none; }
+.alert-card .item-head { align-items: flex-start; }
+.alert-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.alert-card h4 { margin: 16px 0 8px; }
+.new-badge { color: var(--danger); border-color: var(--danger); background: #FDEEEE; }
+.changed-art .cols { margin-top: 8px; }
+.alert-body .pre { white-space: pre-wrap; }
+label.check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
