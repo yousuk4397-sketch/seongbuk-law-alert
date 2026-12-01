@@ -1,0 +1,136 @@
+// 알림함의 개정 → 성북구 조례 AI 검토: 사례를 미리 만들어 두지 않아도, 법제처에서 개정 전후 조문과 현행 조례를 바로 받아
+// 사례 화면과 같은 지시문·서버 검사로 조문 대조와 개정 초안을 만든다.
+import { askAI } from './_ai.js';
+import { SYSTEM, VERDICTS, shapeProblem, cleanDrafts } from './_review.js';
+import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
+import { alertDetail } from './_alerts.js';
+import { currentIndex } from './_ordindex.js';
+import { getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
+import { loadAnswer, saveAnswer, storageKind } from './_store.js';
+
+// 알림 검토는 법제처 조회 시간이 더 들어, AI 시간 합계를 75초로 둔다(vercel.json maxDuration 90초)
+const SLOTS = { Claude: 50000, Groq: 15000, Gemini: 10000 };
+const MAX_LAW_ARTS = 5; // AI에게 넘길 법령 조문 수(많으면 시간 안에 답하지 못한다)
+const MAX_ORD_ARTS = 6;
+const CUT = 1800;
+
+export const WRITING_RULES = [
+  '[조례 조문 목록]에 있는 번호는 이미 쓰인 번호입니다. 이 번호로 조문을 신설하지 않습니다. 신설하면 목록에 없는 번호를 씁니다.',
+  '[인용 항 점검 결과]는 서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다. 금액·기간 기준이 바뀌었으면 개정 후 숫자를 정확히 씁니다.',
+  '이번 개정과 관련 없는 조례 조문은 고치지 않습니다. 조례가 이미 개정 후 법령에 맞으면 verdict 를 「개정 불필요 가능성」으로 씁니다.',
+  '법이 「조례로 정하는 바에 따라 … 할 수 있다」처럼 재량으로 정한 사항은 「반드시」, 「개정해야 한다」, 「반영 필요」처럼 단정하지 않고 「반영 검토」, 「확인 필요」로 씁니다.',
+  '조례가 세부 사항을 하위 규정에 맡길 때는 「규칙으로 정한다」로 씁니다. 「대통령령」, 「시행령」, 「시행규칙」으로 정한다고 쓰지 않습니다. 조례 문안 안에 「조례로 정하는 바에 따라」를 쓰지 않습니다.',
+  '초안은 서로 다른 접근으로 2안을 씁니다. 개정 위치는 「제○조 중 「…」을 「…」으로 한다.」처럼 분명히 씁니다.',
+];
+
+const norm = (t) => String(t || '').replace(/\s+/g, '');
+const head = (no, title) => `${no}${title ? `(${title})` : ''}`;
+
+// 이 개정에서 이 조례가 볼 법령 조문: 조례가 인용한 바뀐 조문 → 조례에 맡긴 바뀐 조문 → 그 밖의 바뀐 조문 순
+function pickLawArticles(detail, impacts) {
+  const want = [];
+  const add = (no) => { if (no && !want.includes(no)) want.push(no); };
+  for (const x of impacts) add(String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
+  for (const d of detail.delegations) add(d.article);
+  for (const c of detail.changed) add(c.article);
+  return want.slice(0, MAX_LAW_ARTS);
+}
+
+export async function reviewAlert(mst, ordMst, { refresh = false } = {}) {
+  const saveKey = `alert/${mst}/${ordMst}/v1`;
+  if (!refresh) {
+    const kept = await loadAnswer(saveKey);
+    if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
+  }
+
+  const detail = await alertDetail(mst);
+  if (detail.error) return { error: detail.error };
+  const idx = await currentIndex(12);
+  const entry = idx.ordinances.find((o) => o.mst === String(ordMst));
+  if (!entry) return { error: '감시 법령을 인용하는 성북구 조례가 아닙니다.' };
+
+  const impacts = detail.impacts.filter((x) => x.ordinance.mst === String(ordMst));
+  const [nw, old, ord] = await Promise.all([getLaw(detail.mst), getLaw(detail.prevMst), getOrdinance(ordMst)]);
+  const newBy = new Map(nw.articles.map((a) => [a.no, a]));
+  const oldBy = new Map(old.articles.map((a) => [a.no, a]));
+  const lawArts = pickLawArticles(detail, impacts);
+  const changedKind = new Map(detail.changed.map((c) => [c.article, c.kind]));
+
+  // 조례에서 볼 조문: 이 법령을 인용한 조문 + 제1조·제2조(목적·정의: 약칭 「법」「영」의 뜻)
+  const family = detail.name.replace(/ 시행령$| 시행규칙$/, '');
+  const ordWant = [];
+  const addOrd = (no) => { if (no && !ordWant.includes(no)) ordWant.push(no); };
+  for (const x of impacts) addOrd(x.at.article);
+  for (const c of entry.cites) if (c.law.replace(/ 시행령$| 시행규칙$/, '') === family) addOrd(c.at.article);
+  ['제1조', '제2조'].forEach(addOrd);
+  const ordArts = ord.articles.filter((a) => ordWant.includes(a.no)).slice(0, MAX_ORD_ARTS + 2);
+
+  const lawLabel = (law) => `${law.name} (${law.kind} 제${String(law.promulgationNo).replace(/^0+/, '')}호, 시행 ${dotDate(law.enforced)})`;
+  const chunks = [];
+  for (const no of lawArts) {
+    const a = newBy.get(no);
+    const b = oldBy.get(no);
+    if (a) chunks.push({ id: `new-${no}`, type: '법령(개정 후)', source: `${lawLabel(nw)} ${head(a.no, a.title)}`, link: lawLink(detail.mst), body: a.text });
+    if (b && (!a || norm(a.text) !== norm(b.text))) chunks.push({ id: `old-${no}`, type: '법령(개정 전)', source: `${lawLabel(old)} ${head(b.no, b.title)}`, link: lawLink(detail.prevMst), body: b.text });
+  }
+  for (const a of ordArts) chunks.push({ id: `ord-${a.no}`, type: '조례(현행)', source: `${ord.name} (성북구 조례 제${ord.promulgationNo}호, 시행 ${dotDate(ord.enforced)}) ${head(a.no, a.title)}`, link: ordinLink(ord.mst), body: a.text });
+  if (nw.reason) chunks.push({ id: 'reason', type: '제개정이유', source: `${lawLabel(nw)} 제개정이유`, link: lawLink(detail.mst), body: nw.reason.slice(0, 1500) });
+
+  const item = `${detail.name} ${detail.kind} 제${String(detail.promulgationNo).replace(/^0+/, '')}호 (${detail.changeType}, 공포 ${detail.promulgated}, 시행 ${detail.enforced})`;
+  const changedLine = lawArts.map((no) => `${no}(${changedKind.get(no) || '관련'})`).join(', ');
+  const ordList = ord.articles.map((a) => head(a.no, a.title)).join(' / ');
+  const citeText = impacts.length
+    ? `[인용 항 점검 결과] (서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다)\n${impacts.map((x) => `- ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}${x.before ? ` / ${x.before.label}: ${x.before.text} / ${x.after.label}: ${x.after.text}` : ''}`).join('\n')}\n\n`
+    : '[인용 항 점검 결과]\n- 이 조례가 이번에 바뀐 조문을 직접 인용한 곳은 없습니다. 법령이 조례에 맡긴(위임한) 조문이 바뀌었는지 중심으로 봅니다.\n\n';
+  const deleg = detail.delegations.length ? `[조례에 맡긴 바뀐 조문]\n${detail.delegations.map((d) => `- ${d.article}(${d.title}) ${d.kind}: ${d.sentence}`).join('\n')}\n\n` : '';
+  const user = `[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
+    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, CUT)}`).join('\n\n---\n\n');
+
+  const usedNumbers = ord.articles.map((a) => a.no);
+  const check = (d) => shapeProblem(d) || checkDraft(d, usedNumbers);
+  const r = await askAI(SYSTEM, user, check, { slots: SLOTS });
+
+  const pub = (c) => ({ source: c.source, link: c.link, docType: c.type });
+  const allowed = new Map(chunks.map((c) => [c.id, pub(c)]));
+  const mapSources = (ids) => (Array.isArray(ids) ? ids : []).map((id) => allowed.get(id)).filter(Boolean);
+  const basis = { item, ordinance: `${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행)`, ordinanceNote: '' };
+  const base = { basis, citations: impacts, delegations: detail.delegations, sources: chunks.map(pub), attempts: r.attempts };
+
+  if (!r.ok) {
+    const caught = CHECK_LABELS.filter((l) => r.attempts.some((a) => String(a.reason || '').includes('검사:') && String(a.reason).includes(l)));
+    return {
+      ...base, source: 'none',
+      reason: caught.length ? `AI 초안에 ${caught.join('·')}이 있어 쓰지 않았습니다. 「다시 검토」를 눌러 보세요.` : 'AI 세 곳 모두 응답하지 못했습니다. 잠시 뒤 「다시 검토」를 눌러 보세요.',
+    };
+  }
+
+  const d = r.data;
+  const conclusion = { ...d.conclusion, sources: mapSources(d.conclusion.sources) };
+  if (!VERDICTS.includes(String(conclusion.verdict || '').trim())) conclusion.verdict = '확인 필요';
+  // 위임 문구: 서버가 찾은 「조례로 정하는」 문장이 있으면 그대로 쓰고, AI가 인용한 문구는 검색된 조문에 실제로 있을 때만 남긴다
+  const dl = detail.delegations.find((x) => lawArts.includes(x.article));
+  if (dl) {
+    conclusion.delegation = dl.sentence;
+    conclusion.delegationArticle = `${detail.name} ${dl.article}`;
+  } else if (conclusion.delegation && !chunks.some((c) => norm(c.body).includes(norm(conclusion.delegation).slice(0, 30)))) {
+    conclusion.delegation = '';
+    conclusion.delegationArticle = '';
+  }
+  if (conclusion.verdict === '개정 검토 필요' && /할\s*수\s*있다/.test(conclusion.delegation || '')) conclusion.verdictLabel = '반영 검토 (재량)';
+
+  const result = {
+    conclusion,
+    summary: d.summary || '',
+    comparisons: (d.comparisons || []).filter((c) => !/관련 없|해당 없/.test(`${c.status}${c.reason}`.slice(0, 40))).map((c) => ({ ...c, sources: mapSources(c.sources) })),
+    drafts: cleanDrafts(d.drafts).map((x) => ({ ...x, sources: mapSources(x.sources) })),
+    cautions: [
+      '알림에서 바로 만든 검토입니다. 법제처 원문과 조례 원문으로 확인한 뒤 결정합니다.',
+      ...(d.cautions || []),
+    ],
+  };
+  const response = { ...base, source: 'live', provider: r.provider, model: r.model, result };
+  const savedAt = new Date().toISOString();
+  const storage = await saveAnswer(saveKey, { savedAt, storage: storageKind(), response });
+  response.saved = { at: savedAt, storage, fromSaved: false };
+  return response;
+}

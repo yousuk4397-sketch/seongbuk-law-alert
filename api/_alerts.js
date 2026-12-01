@@ -160,7 +160,7 @@ export async function alertDetail(mst) {
     });
 
   const MAX_DIFF = 40;
-  return {
+  const out = {
     mst: v.mst, prevMst: prev.mst, name: v.name, field: w.field, kind: v.kind,
     promulgationNo: v.promulgationNo, promulgated: dotDate(v.promulgated), enforced: dotDate(v.enforced),
     upcoming: v.enforced > today(), changeType: v.changeType, link: lawLink(v.mst), prevLink: lawLink(prev.mst),
@@ -180,9 +180,20 @@ export async function alertDetail(mst) {
       delegations: delegations.length,
       ordinances: new Set(impacts.map((x) => x.ordinance.mst)).size,
     },
+    targets: [], // 아래에서 채움(AI 검토를 고를 수 있는 조례)
     index: { builtAt: idx.builtAt, refreshed: idx.refreshed.length, pending: idx.pending.length, listError: idx.listError || '' },
     fieldLabel: FIELDS.find((f) => f.id === fieldOf(v.name))?.label || '',
   };
+  out.targets = reviewTargets(out);
+  return out;
+}
+
+// 알림 하나에서 AI 검토를 고를 수 있는 성북구 조례: 영향 판정이 나온 조례, 없으면 조례에 맡긴 조문이 바뀐 경우의 관련 조례
+export function reviewTargets(detail) {
+  const seen = new Map();
+  for (const x of detail.impacts) if (!seen.has(x.ordinance.mst)) seen.set(x.ordinance.mst, { mst: x.ordinance.mst, name: x.ordinance.name, why: '바뀐 조문 인용' });
+  if (detail.delegations.length) for (const r of detail.related.slice(0, 3)) if (!seen.has(r.mst)) seen.set(r.mst, { mst: r.mst, name: r.name, why: '이 법령 인용' });
+  return [...seen.values()];
 }
 
 export { CIRCLED };
