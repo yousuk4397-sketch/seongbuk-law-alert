@@ -177,6 +177,8 @@ table.mini td { border: 0; padding: 2px 0; }
 .verdict-badge.v-review { color: var(--warning); border-color: var(--warning); background: #FFF6EA; }
 .verdict-badge.v-discretion { color: var(--primary-60); border-color: var(--primary-50); background: var(--primary-10); }
 .verdict-badge.v-check { color: var(--fg-2); border-color: var(--gray-50); background: var(--gray-10); }
+.verdict-badge.v-ok { color: var(--fg-2); border-color: var(--gray-30, #ccc); background: transparent; }
+.cite-check td .more { margin-top: 8px; }
 .verdict-badge.big { font-size: 15px; padding: 4px 10px; }
 
 /* 목록 카드 */

@@ -3,6 +3,7 @@ import { send, getQuery } from './_util.js';
 import { chunkRef } from './_case.js';
 import { getScene } from './_scenes.js';
 import { diffSegments, allAdded } from './_diff.js';
+import { checkCitations } from './_citecheck.js';
 
 export default async function handler(req, res) {
   const { item, scene } = getQuery(req);
@@ -54,5 +55,7 @@ export default async function handler(req, res) {
       };
     }
   }
+  // 인용 항 번호 검사(장면 3): 신구법 비교 화면에서 바로 보여 준다(AI를 기다리지 않는다)
+  if (s.citeCheck) out.citations = checkCitations(s.citeCheck);
   send(res, 200, out);
 }

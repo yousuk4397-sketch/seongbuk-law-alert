@@ -46,7 +46,7 @@ const fold = (summary, body, kind = '') => `<details class="note ${kind}"><summa
 const pendingNotice = (onlyItem) => {
   const list = state.data.pending || [];
   if (!list.length || (onlyItem && !onlyItem.pending)) return '';
-  return fold(`<b>확인 필요</b> ${list.length}건: 법 제14조의8 세부 기준(부령)`, list.map((x) => esc(x)).join('<br>'), 'warn');
+  return fold(`<b>확인 필요</b> ${list.length}건${state.data.pendingTitle ? `: ${esc(state.data.pendingTitle)}` : ''}`, list.map((x) => esc(x)).join('<br>'), 'warn');
 };
 const firstSentence = (t) => { const m = String(t || '').match(/^.*?[다요]\.(?=\s|$)/); return m ? m[0] : String(t || ''); };
 
@@ -61,11 +61,13 @@ function contextBar() {
 }
 
 /* ---------- 법제처 최신 확인 상자 ---------- */
+// 검색 대상 이름은 장면마다 다르다(서버가 보내 준 liveText)
+const lt = (k) => state.data.liveText?.[k] || '';
 const LIVE = {
-  history: { title: '법제처 변경이력에서 찾기', btn: () => `${state.data.baseDateLabel} 변경 법령 조회`, desc: () => `법제처에 등록된 ${state.data.baseDateLabel} 변경분 중에서 폐기물관리법과 하위 법령을 찾습니다.` },
-  compare: { title: '법제처 신구법 비교 목록', btn: '신구법 비교 목록 조회', desc: '법제처가 제공하는 폐기물관리법 시행규칙의 신구법 비교 목록을 가져옵니다. 오늘 기준 정보입니다.' },
+  history: { title: '법제처 변경이력에서 찾기', btn: () => `${state.data.baseDateLabel} 변경 법령 조회`, desc: () => `법제처에 등록된 ${state.data.baseDateLabel} 변경분 중에서 ${lt('history')}을 찾습니다.` },
+  compare: { title: '법제처 신구법 비교 목록', btn: '신구법 비교 목록 조회', desc: () => `법제처가 제공하는 ${lt('compare')}의 신구법 비교 목록을 가져옵니다. 오늘 기준 정보입니다.` },
   notice: { title: '개정 전 단계(입법예고) 열람', btn: '입법예고 조회', desc: '국민참여입법센터의 입법예고 목록을 가져옵니다. 현재 승인 대기라 조회되지 않을 수 있습니다.' },
-  ordin: { title: '조례의 최신 시행일', btn: '조례 시행일 조회', desc: '법제처에서 성북구 폐기물 관리 조례의 최신 시행일을 가져옵니다. 오늘 기준 정보입니다.' },
+  ordin: { title: '조례의 최신 시행일', btn: '조례 시행일 조회', desc: () => `법제처에서 ${lt('ordin')}의 최신 시행일을 가져옵니다. 오늘 기준 정보입니다.` },
 };
 function liveBox(kind) {
   const l = LIVE[kind];
@@ -119,8 +121,7 @@ function renderHelp() {
       </li>`).join('')}
     </ol>
     <div class="notice"><strong>시연 기준일 (맨 위 오른쪽에서 고릅니다)</strong>
-      2019. 12. 31. 과거 사례: 조례 반영까지 645일 걸린 사례<br>
-      2026. 11. 12. 최근 사례: 오늘 시행된 개정</div>
+      ${state.data.scenes.map((x) => `${esc(x.label)} ${esc(x.name)}: ${esc(x.help)}`).join('<br>')}</div>
     <div class="notice warn"><strong>꼭 알아 둘 점</strong>
       <ul class="plain help-notes">
         <li>AI 판단은 참고용이며 최종 판단은 담당자가 합니다.</li>
@@ -181,13 +182,36 @@ function changeHunks(before, after) {
 const cut = (t, k = 60) => (t.length > k ? `${t.slice(0, k)}…` : t);
 function changeSummary(c) {
   // 자료 기준 요약이 있으면 그것을 쓴다(이번 개정과 무관한 변경이 섞이지 않게)
-  if (c.changeSummary) return `<div class="card change-sum"><h3>바뀐 곳 요약 <span class="t3">${c.changeSummary.length}곳 · 이번 개정(${esc(c.compare.after.source.match(/법률 제\d+호/)?.[0] || '')}) 기준</span></h3><ul>${c.changeSummary.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+  if (c.changeSummary) return `<div class="card change-sum"><h3>바뀐 곳 요약 <span class="t3">${c.changeSummary.length}곳 · 이번 개정(${esc(c.compare.after.source.match(/(?:법률|대통령령|[가-힣]*부령) 제\d+호/)?.[0] || '')}) 기준</span></h3><ul>${c.changeSummary.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
   const h = changeHunks(c.compare.before.body, c.compare.after.body);
   if (!h.length) return '';
   const line = (x) => (x.del && x.add ? `<li><del>${esc(cut(x.del))}</del> → <ins>${esc(cut(x.add))}</ins></li>`
     : x.add ? `<li><span class="k">추가</span> <ins>${esc(cut(x.add))}</ins></li>` : `<li><span class="k">삭제</span> <del>${esc(cut(x.del))}</del></li>`);
   return `<div class="card change-sum"><h3>바뀐 곳 요약 <span class="t3">${h.length}곳${h.length > 3 ? ' 중 3곳' : ''}</span></h3><ul>${h.slice(0, 3).map(line).join('')}</ul>${h.length > 3 ? `<p class="t3">나머지 ${h.length - 3}곳은 아래 전체 조문에서 볼 수 있습니다.</p>` : ''}</div>`;
 }
+// 인용 항 점검(장면 3): 조례가 인용한 상위 법령의 항이 개정 뒤에도 같은 내용을 가리키는지. 서버가 규칙으로 비교한다(AI 아님).
+const CITE_BADGE = { warn: ['정비 검토', 'v-review'], check: ['확인 필요', 'v-check'], ok: ['그대로', 'v-ok'] };
+function citeCard(list) {
+  if (!(list || []).length) return '';
+  const warn = list.filter((x) => x.level === 'warn').length;
+  const row = (x) => {
+    const [t, cls] = CITE_BADGE[x.level] || CITE_BADGE.check;
+    return `<tr>
+      <td><strong>${esc(x.article)}${x.paragraph ? ` ${esc(x.paragraph)}` : ''}</strong><br><span class="t3">「${esc(x.cited)}」</span></td>
+      <td><span class="badge verdict-badge ${cls}">${esc(t)}</span><br><strong class="status">${esc(x.status)}</strong></td>
+      <td>${esc(x.suggestion)}
+        <details class="more"><summary>개정 전후 항 보기</summary>
+          <p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>
+          <p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>
+          ${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)} ${tag('같은 내용이 옮겨 간 곳')}</p>` : ''}
+        </details></td></tr>`;
+  };
+  return `<div class="card cite-check">
+    <h3>조례가 인용한 항 점검 <span class="t3">인용 ${list.length}곳 중 정비 검토 ${warn}곳 · 서버가 개정 전후 조문을 비교 (AI 아님)</span></h3>
+    <div class="table-wrap"><table><thead><tr><th>조례 조문과 인용</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>
+  </div>`;
+}
+
 async function renderS2() {
   if (!state.selected) return needItem();
   const i = item();
@@ -212,7 +236,7 @@ async function renderS2() {
       const n = c.changeSummary ? c.changeSummary.length : changeHunks(c.compare.before.body, c.compare.after.body).length;
       core = `${esc(i.lawName)} ${esc(i.article)}: ${esc(i.change)}, 바뀐 곳 ${n}곳`;
       const legend2 = c.baseNote ? '<p class="legend"><mark class="add">초록 밑줄</mark> 새로 생긴 내용 · <mark class="del">빨간 취소선</mark> 없어진 내용 · <mark class="other">회색</mark> 이번 개정과 무관한 변경(정부조직 개편·표기 차이)</p>' : legend;
-      body = `${changeSummary(c)}${dates}${legend2}${c.baseNote ? `<p class="base-note">${esc(c.baseNote)}</p>` : ''}<div class="cols">${box('바뀌기 전', c.compare.before)}${box('바뀐 후', c.compare.after)}</div>`;
+      body = `${citeCard(c.citations)}${changeSummary(c)}${dates}${legend2}${c.baseNote ? `<p class="base-note">${esc(c.baseNote)}</p>` : ''}<div class="cols">${box('바뀌기 전', c.compare.before)}${box('바뀐 후', c.compare.after)}</div>`;
     }
     view.innerHTML = `
       <h2>신구법 비교</h2>
@@ -275,6 +299,7 @@ async function renderS3() {
         ${r.reason ? `<p class="t3 warn-line"><b>${r.checkFailed ? 'AI 초안 검사' : 'AI 응답 실패'}:</b> ${esc(r.reason)}</p>` : ''}
       </div>
       ${baseWarn()}
+      ${citeCard(r.citations)}
       <details open class="more"><summary>조례 조문별 대조 (${(a.comparisons || []).length}건)</summary>
         <div class="table-wrap"><table><thead><tr><th>조례 조문</th><th>${esc(state.data.compareColumn || '위임 사항')}</th><th>이유</th></tr></thead><tbody>${rows}</tbody></table></div></details>
       <details class="more"><summary>법령이 바꾼 것과 확인할 점</summary>

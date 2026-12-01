@@ -4,12 +4,12 @@ import { getScene } from './_scenes.js';
 
 const DRF = 'https://www.law.go.kr/DRF/lawSearch.do';
 
+// 검색어(query)와 사례 관계 줄 거르기(test)는 장면마다 다르다(scene.live). 여기에는 조회 대상과 거를 칸만 둔다.
 const KINDS = {
-  // match: 사례와 관계있는 줄만 남긴다(검색어가 느슨하게 맞은 다른 법령은 뺀다)
-  history: { label: '법령 변경이력', key: 'LAW_OC', params: { target: 'lsHstInf', query: '폐기물관리법' }, field: '법령명한글', test: (v) => v.startsWith('폐기물관리법') }, // 고른 기준일(regDt) 변경분 중 폐기물관리법·시행령·시행규칙
-  compare: { label: '신구법 비교', key: 'LAW_OC', params: { target: 'oldAndNew', query: '폐기물관리법 시행규칙' }, field: '신구법명', test: (v) => v === '폐기물관리법 시행규칙' || v === '폐기물관리법' },
-  law: { label: '현행 법령', key: 'LAW_OC', params: { target: 'law', query: '폐기물관리법 시행규칙' }, field: '법령명한글', test: (v) => v === '폐기물관리법 시행규칙' || v === '폐기물관리법' },
-  ordin: { label: '조례 본문·시행일', key: 'LAW_OC', params: { target: 'ordin', query: '성북구 폐기물 관리 조례' }, field: '자치법규명', test: (v) => v === '서울특별시 성북구 폐기물 관리 조례' },
+  history: { label: '법령 변경이력', key: 'LAW_OC', target: 'lsHstInf', field: '법령명한글' }, // 고른 기준일(regDt) 변경분
+  compare: { label: '신구법 비교', key: 'LAW_OC', target: 'oldAndNew', field: '신구법명' },
+  law: { label: '현행 법령', key: 'LAW_OC', target: 'law', field: '법령명한글' },
+  ordin: { label: '조례 본문·시행일', key: 'LAW_OC', target: 'ordin', field: '자치법규명' },
   notice: { label: '입법예고', key: 'LAWMAKING_OC' },
 };
 
@@ -35,6 +35,8 @@ export async function liveLookup(kind, scene = getScene()) {
   const DEMO_LIVE = scene.demoLive;
   const def = KINDS[kind];
   if (!def) return { kind, source: 'error', reason: '알 수 없는 종류', rows: [] };
+  const q = scene.live?.[kind]; // 이 장면의 검색어와 거르기
+  if (kind !== 'notice' && !q) return { kind, label: def.label, source: 'error', reason: '이 장면에는 조회 설정이 없음', rows: [] };
   const out = { kind, label: def.label, keyName: def.key };
   const key = process.env[def.key];
   if (!key) return { ...out, source: 'demo', reason: '키 비어 있음', rows: DEMO_LIVE[kind] || [] };
@@ -51,7 +53,7 @@ export async function liveLookup(kind, scene = getScene()) {
 
     // 변경이력은 한 쪽에 100건씩 나오고 그날 변경분이 수백 건이라 여러 쪽을 본다
     const getPage = async (page) => {
-      const p = new URLSearchParams({ OC: key, type: 'JSON', display: '100', page: String(page), ...def.params, ...(kind === 'history' ? { regDt: scene.regDt } : {}) });
+      const p = new URLSearchParams({ OC: key, type: 'JSON', display: '100', page: String(page), target: def.target, query: q.query, ...(kind === 'history' ? { regDt: scene.regDt } : {}) });
       const r = await fetch(`${DRF}?${p}`, { signal: AbortSignal.timeout(10000) });
       const text = await r.text();
       if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { reasonText: `HTTP ${r.status}` });
@@ -69,7 +71,7 @@ export async function liveLookup(kind, scene = getScene()) {
         const more = Math.min(Math.ceil(total / 100), 6) - 1; // 나머지 쪽은 동시에 가져온다
         pages.push(...await Promise.all(Array.from({ length: more }, (_, i) => getPage(i + 2))));
       }
-      rows = pages.flatMap((j) => summarize(j, { field: def.field, test: def.test }));
+      rows = pages.flatMap((j) => summarize(j, { field: def.field, test: q.test }));
     } catch (e) {
       if (e.reasonText) return { ...out, source: 'demo', reason: e.reasonText, rows: DEMO_LIVE[kind] || [] };
       throw e;
