@@ -62,6 +62,21 @@ async function findVersion(mst) {
   return null;
 }
 
+// 개정 뒤 공포된 조례의 인용 판정: 조례 문장(인용 주변)이 어느 쪽 항 내용과 맞는지
+export function afterModeJudge(c, bp, ap) {
+  const ctx = c.snippet || '';
+  const simNew = similarity(ctx, ap[c.para] || '');
+  const simOld = similarity(ctx, bp[c.para] || '');
+  if (simNew >= simOld) return null; // 개정 후 제N항과 맞게 인용(그대로)
+  // 개정 전 제N항 내용이 개정 후 몇 항으로 갔는지
+  let best = { n: 0, sim: 0 };
+  for (const [k, t] of Object.entries(ap)) { const x = similarity(bp[c.para] || '', t); if (x > best.sim) best = { n: Number(k), sim: x }; }
+  const moved = best.n && best.n !== c.para && best.sim >= 0.85 ? best.n : null;
+  return moved
+    ? { status: '개정 뒤 공포됐지만 옛 항 번호', level: 'warn', movedTo: moved, suggestion: `조례 문장은 개정 전 제${c.para}항 내용과 맞습니다. 같은 내용은 개정 후 제${moved}항이므로 「제${moved}항」으로 정비 검토` }
+    : { status: '개정 뒤 공포 · 인용한 항 확인', level: 'check', suggestion: `조례 문장이 개정 후 제${c.para}항보다 개정 전 내용과 더 비슷합니다. 맞게 인용했는지 확인` };
+}
+
 const kindOf = (a, prevArt) => {
   if (!prevArt) return '신설';
   if (/^제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*삭제/.test(a.text) || (a.text.length < 60 && /삭제/.test(a.text))) return '삭제';
@@ -107,7 +122,10 @@ export async function alertDetail(mst) {
         if (after) {
           const same = similarity(bp[c.para] || '', ap[c.para] || '');
           if (same >= 0.97) continue;
-          r = { status: '개정 뒤 조례가 고쳐짐 · 인용한 항 확인', level: 'check', suggestion: `조례가 이번 개정 뒤에 공포되었습니다. 인용한 제${c.para}항이 이번 개정으로 바뀌었으니 맞게 인용했는지 확인` };
+          // 조례가 개정 뒤에 공포되었으면, 조례 문장이 개정 후 제N항과 더 닮았는지(맞게 고쳐짐) 개정 전 제N항과 더 닮았는지(옛 번호 그대로) 본다
+          const r2 = afterModeJudge(c, bp, ap);
+          if (!r2) continue;
+          r = r2;
         } else {
           const j = judge(c.para, bp, ap);
           const shift = !j.movedTo ? amountShift(hoText(bp[c.para], c.ho), hoText(ap[c.para], c.ho), c.snippet) : null;

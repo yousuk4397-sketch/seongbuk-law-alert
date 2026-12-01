@@ -49,3 +49,15 @@ test('hoText: 항 안에서 인용한 호만 꺼낸다', () => {
   assert.equal(hoText(p, '제2호'), '2. 건축물: 7월');
   assert.equal(hoText(p, ''), p);
 });
+
+test('개정 뒤 공포된 조례: 조례 문장이 개정 후 항과 맞으면 그대로, 개정 전 항과 맞으면 옛 번호로 판정', async () => {
+  const { afterModeJudge } = await import('../api/_alerts.js');
+  const bp = { 6: '⑥ 제1항부터 제5항까지에서 규정한 사항 외에 소유 재산의 평가 방법 등은 조례로 정한다.', 5: '⑤ 시장ㆍ군수ㆍ구청장은 특별시장이 위촉한 사람 중에서 대리인을 선정할 수 있다.' };
+  const ap = { 6: '⑥ 시장ㆍ군수ㆍ구청장은 특별시장이 위촉한 사람 중에서 대리인을 선정할 수 있다. <개정 2024.12.31>', 7: '⑦ 제1항부터 제6항까지에서 규정한 사항 외에 소유 재산의 평가 방법 등은 조례로 정한다.' };
+  // 2025년 정비된 납세자보호 조례 제38조②: 개정 후 제6항(선정 주체)을 맞게 인용
+  assert.equal(afterModeJudge({ para: 6, snippet: '② 구청장은 영 제62조의2제6항에 따라 서울특별시장이 미리 위촉한 사람 중에서 선정대리인을 선정하고' }, bp, ap), null);
+  // 옛 번호 그대로인 경우
+  const r = afterModeJudge({ para: 6, snippet: '영 제62조의2제6항에 따라 소유 재산의 평가 방법은 다음과 같이 조례로 정한다' }, bp, ap);
+  assert.equal(r.level, 'warn');
+  assert.equal(r.movedTo, 7);
+});

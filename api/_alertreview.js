@@ -27,17 +27,21 @@ const norm = (t) => String(t || '').replace(/\s+/g, '');
 const head = (no, title) => `${no}${title ? `(${title})` : ''}`;
 
 // 이 개정에서 이 조례가 볼 법령 조문: 조례가 인용한 바뀐 조문 → 조례에 맡긴 바뀐 조문 → 그 밖의 바뀐 조문 순
-function pickLawArticles(detail, impacts) {
+// 근거가 많으면 AI가 시간 안에 답하지 못하거나 요청이 너무 커진다 → 이 조례가 실제로 인용하는 조문만 넘긴다
+function pickLawArticles(detail, impacts, entry) {
   const want = [];
   const add = (no) => { if (no && !want.includes(no)) want.push(no); };
   for (const x of impacts) add(String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
-  for (const d of detail.delegations) add(d.article);
-  for (const c of detail.changed) add(c.article);
+  const changed = new Set(detail.changed.map((c) => c.article));
+  const citedHere = new Set(entry.cites.filter((c) => c.law === detail.name).map((c) => c.article));
+  for (const no of citedHere) if (changed.has(no)) add(no); // 이 조례가 인용한 조문 중 바뀐 것
+  if (!want.length) for (const d of detail.delegations.slice(0, 3)) add(d.article); // 인용이 없으면 조례에 맡긴 바뀐 조문
+  if (!want.length) for (const c of detail.changed.slice(0, 3)) add(c.article);
   return want.slice(0, MAX_LAW_ARTS);
 }
 
 export async function reviewAlert(mst, ordMst, { refresh = false } = {}) {
-  const saveKey = `alert/${mst}/${ordMst}/v1`;
+  const saveKey = `alert/${mst}/${ordMst}/v2`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
   if (!refresh) {
     const kept = await loadAnswer(saveKey);
     if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
@@ -53,7 +57,7 @@ export async function reviewAlert(mst, ordMst, { refresh = false } = {}) {
   const [nw, old, ord] = await Promise.all([getLaw(detail.mst), getLaw(detail.prevMst), getOrdinance(ordMst)]);
   const newBy = new Map(nw.articles.map((a) => [a.no, a]));
   const oldBy = new Map(old.articles.map((a) => [a.no, a]));
-  const lawArts = pickLawArticles(detail, impacts);
+  const lawArts = pickLawArticles(detail, impacts, entry);
   const changedKind = new Map(detail.changed.map((c) => [c.article, c.kind]));
 
   // 조례에서 볼 조문: 이 법령을 인용한 조문 + 제1조·제2조(목적·정의: 약칭 「법」「영」의 뜻)
