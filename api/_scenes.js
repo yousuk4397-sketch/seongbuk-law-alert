@@ -27,6 +27,9 @@ export const SCENES = [
     ordinance: { ...s1.ORDINANCE, state: '정비 전 모습' },
     demoLive: s1.DEMO_LIVE,
     demoAnalysis: s1.demoAnalysis,
+    checkDrafts: true, // AI 초안을 서버가 검사(번호 충돌·위임 문장·개정 위치·단정 표현)
+    // AI마다 쓸 시간(합계 85초). 없으면 Claude 가 늦을 때 다른 AI가 시간이 모자라 건너뛴다
+    aiSlots: { Claude: 55000, Groq: 18000, Gemini: 12000 },
     live: WASTE_LIVE,
     liveText: WASTE_LIVE_TEXT,
     help: '조례 반영까지 645일 걸린 폐기물관리법 사례',
