@@ -35,7 +35,7 @@ export async function buildPart(from, to) {
   const entries = await pool(slice, 6, async (row) => {
     try { return await indexOne(row); } catch (e) { errors.push({ name: row.name, reason: e.reasonText || '오류' }); return null; }
   });
-  return { total: list.length, from, to: Math.min(to, list.length), scanned: slice.map((r) => r.mst), entries: entries.filter(Boolean), errors };
+  return { total: list.length, from, to: Math.min(to, list.length), scanned: Object.fromEntries(slice.map((r) => [r.id, r.mst])), entries: entries.filter(Boolean), errors };
 }
 
 let cached = null;

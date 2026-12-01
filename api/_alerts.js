@@ -1,0 +1,186 @@
+// 알림: 감시 법령(폐기물관리법·지방세기본법·지방세법과 시행령·시행규칙)의 새 판을 찾고,
+// 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
+import { WATCH, FIELDS, fieldOf, listVersions, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
+import { currentIndex } from './_ordindex.js';
+import { judge, similarity } from './_citecheck.js';
+import { diffSegments } from './_diff.js';
+
+const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''); // 한국 시각 날짜
+const short = (t, k = 160) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
+const daysAgo = (n) => { const d = new Date(Date.now() + 9 * 3600e3 - n * 86400e3); return d.toISOString().slice(0, 10).replace(/-/g, ''); };
+
+// 판 목록은 한 시간 동안 기억한다(함수가 살아 있는 동안)
+const verCache = new Map();
+async function versionsOf(name) {
+  const c = verCache.get(name);
+  if (c && Date.now() - c.at < 3600e3) return c.list;
+  const list = await listVersions(name);
+  verCache.set(name, { at: Date.now(), list });
+  return list;
+}
+
+// 최근 개정 목록: 공포일이 days 일 안이거나 아직 시행 전인 판. prev 는 바로 앞 판.
+export async function recentAlerts(days = 180) {
+  const from = daysAgo(days);
+  const now = today();
+  const errors = [];
+  const per = await Promise.all(WATCH.map(async (w) => {
+    try { return { w, list: await versionsOf(w.name) }; } catch (e) { errors.push({ name: w.name, reason: e.reasonText || '조회 실패' }); return { w, list: [] }; }
+  }));
+  const alerts = [];
+  for (const { w, list } of per) {
+    list.forEach((v, i) => {
+      if (!(v.promulgated >= from || v.enforced > now)) return;
+      const prev = list[i + 1];
+      if (!prev) return;
+      alerts.push({
+        mst: v.mst, prevMst: prev.mst, name: v.name, field: w.field, kind: v.kind,
+        promulgationNo: v.promulgationNo, promulgated: dotDate(v.promulgated), enforced: dotDate(v.enforced),
+        upcoming: v.enforced > now, changeType: v.changeType, link: lawLink(v.mst),
+        sortKey: `${v.promulgated}${v.enforced}`,
+      });
+    });
+  }
+  alerts.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+  return {
+    checkedAt: new Date().toISOString(), days, from: dotDate(from),
+    fields: FIELDS.map((f) => ({ id: f.id, label: f.label })),
+    watch: WATCH.map((w) => w.name),
+    alerts: alerts.map(({ sortKey, ...a }) => a),
+    errors,
+  };
+}
+
+// 이 판(mst)이 감시 법령의 판인지 확인하고, 바로 앞 판을 찾는다(아무 번호로 법제처를 부르지 못하게)
+async function findVersion(mst) {
+  for (const w of WATCH) {
+    const list = await versionsOf(w.name);
+    const i = list.findIndex((v) => v.mst === String(mst));
+    if (i >= 0) return { v: list[i], prev: list[i + 1] || null, w };
+  }
+  return null;
+}
+
+const kindOf = (a, prevArt) => {
+  if (!prevArt) return '신설';
+  if (/^제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*삭제/.test(a.text) || (a.text.length < 60 && /삭제/.test(a.text))) return '삭제';
+  return '개정';
+};
+const familyOf = (name) => name.replace(/ 시행령$| 시행규칙$/, '');
+const cap = (t, k = 2500) => (t.length > k ? `${t.slice(0, k)}…` : t);
+
+export async function alertDetail(mst) {
+  const found = await findVersion(mst);
+  if (!found) return { error: '감시 법령의 판이 아닙니다.' };
+  const { v, prev, w } = found;
+  if (!prev) return { error: '비교할 앞 판이 없습니다.' };
+  const [nw, old] = await Promise.all([getLaw(v.mst), getLaw(prev.mst)]);
+  const oldBy = new Map(old.articles.map((a) => [a.no, a]));
+  const newBy = new Map(nw.articles.map((a) => [a.no, a]));
+
+  // 바뀐 조문(법제처가 「조문변경여부 Y」로 표시한 것)
+  const changed = nw.articles.filter((a) => a.changed).map((a) => {
+    const p = oldBy.get(a.movedFrom || a.no);
+    return { a, p, kind: kindOf(a, p) };
+  });
+  const changedSet = new Set(changed.map((c) => c.a.no));
+  const movedFrom = new Map(changed.filter((c) => c.a.movedFrom).map((c) => [c.a.movedFrom, c.a.no]));
+
+  // 성북구 조례 인용 판정
+  const idx = await currentIndex(12);
+  const impacts = [];
+  for (const o of idx.ordinances) {
+    const after = o.promulgated >= v.promulgated; // 조례가 이번 개정 뒤에 공포(고쳐졌을 수 있음)
+    for (const c of o.cites) {
+      if (c.law !== v.name) continue;
+      const moved = movedFrom.get(c.article);
+      if (!changedSet.has(c.article) && !moved) continue;
+      const before = oldBy.get(c.article);
+      const nowArt = newBy.get(moved || c.article);
+      const label = `${c.law} ${c.article}${c.para ? `제${c.para}항` : ''}${c.ho || ''}`;
+      let r;
+      if (moved && !after) {
+        r = { status: `조 번호 이동 (${c.article} → ${moved})`, level: 'warn', suggestion: `인용한 「${c.article}」을 「${moved}」로 정비 검토` };
+      } else if (c.para) {
+        const bp = before?.paras || {}; const ap = nowArt?.paras || {};
+        if (after) {
+          const same = similarity(bp[c.para] || '', ap[c.para] || '');
+          if (same >= 0.97) continue;
+          r = { status: '개정 뒤 조례가 고쳐짐 · 인용한 항 확인', level: 'check', suggestion: `조례가 이번 개정 뒤에 공포되었습니다. 인용한 제${c.para}항이 이번 개정으로 바뀌었으니 맞게 인용했는지 확인` };
+        } else {
+          const j = judge(c.para, bp, ap);
+          if (j.level === 'ok') continue;
+          r = {
+            status: j.status, level: j.level, movedTo: j.movedTo || null,
+            suggestion: j.movedTo ? `인용한 「제${c.para}항」을 「제${j.movedTo}항」으로 정비 검토 (개정 후 제${c.para}항은 다른 내용)`
+              : j.level === 'warn' ? `인용한 제${c.para}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토` : `제${c.para}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인`,
+          };
+        }
+        r.before = { label: `개정 전 ${c.article} 제${c.para}항`, text: short(bp[c.para]) || '(없음)' };
+        r.after = { label: `개정 후 ${c.article} 제${c.para}항`, text: short(ap[c.para]) || '(없음)' };
+        if (r.movedTo) r.moved = { label: `개정 후 ${c.article} 제${r.movedTo}항`, text: short(ap[r.movedTo]) };
+      } else {
+        if (!nowArt || /삭제/.test(nowArt.text.slice(0, 40)) && nowArt.text.length < 60) {
+          r = { status: '인용한 조가 삭제됨', level: 'warn', suggestion: `인용한 「${c.article}」이 삭제되었습니다. 근거 조문을 다시 찾아 정비 검토` };
+        } else {
+          const same = similarity(before?.text || '', nowArt.text);
+          if (same >= 0.97) continue;
+          r = after
+            ? { status: '개정 뒤 조례가 고쳐짐 · 인용한 조 확인', level: 'check', suggestion: `인용한 「${c.article}」이 이번 개정으로 바뀌었습니다. 조례 문맥과 맞는지 확인` }
+            : same >= 0.6
+              ? { status: '인용한 조 문구 일부 바뀜', level: 'check', suggestion: `인용한 「${c.article}」의 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` }
+              : { status: '인용한 조 내용 크게 바뀜', level: 'warn', suggestion: `인용한 「${c.article}」의 내용이 크게 바뀌었습니다. 조례 문맥과 맞는지 검토` };
+        }
+        r.before = { label: `개정 전 ${c.article}`, text: short(before?.text, 220) || '(없음)' };
+        r.after = { label: `개정 후 ${moved || c.article}`, text: short(nowArt?.text, 220) || '(없음)' };
+      }
+      impacts.push({
+        ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
+        at: c.at, cited: label, snippet: c.snippet, mode: after ? 'after' : 'before', ...r,
+      });
+    }
+  }
+  const rank = { warn: 0, check: 1 };
+  impacts.sort((a, b) => rank[a.level] - rank[b.level] || a.ordinance.name.localeCompare(b.ordinance.name));
+
+  // 조례에 맡긴(위임한) 조문이 바뀐 경우: 조례가 직접 인용하지 않아도 새 조례 사항이 생길 수 있다
+  const family = familyOf(v.name);
+  const related = idx.ordinances
+    .map((o) => ({ o, n: o.cites.filter((c) => familyOf(c.law) === family).length + (o.mentions.some((m) => familyOf(m) === family) ? 1 : 0) }))
+    .filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 8)
+    .map((x) => ({ name: x.o.name, mst: x.o.mst, link: ordinLink(x.o.mst) }));
+  const delegations = changed
+    .filter((c) => c.kind !== '삭제' && /조례로\s*(?:달리\s*)?정/.test(c.a.text))
+    .map((c) => {
+      const sentence = (c.a.text.split(/\n|(?<=다\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim();
+      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220) };
+    });
+
+  const MAX_DIFF = 40;
+  return {
+    mst: v.mst, prevMst: prev.mst, name: v.name, field: w.field, kind: v.kind,
+    promulgationNo: v.promulgationNo, promulgated: dotDate(v.promulgated), enforced: dotDate(v.enforced),
+    upcoming: v.enforced > today(), changeType: v.changeType, link: lawLink(v.mst), prevLink: lawLink(prev.mst),
+    prevLabel: `${prev.kind} 제${prev.promulgationNo}호 (시행 ${dotDate(prev.enforced)})`,
+    reason: short(nw.reason, 600),
+    changed: changed.map((c, i) => ({
+      article: c.a.no, title: c.a.title, kind: c.kind, movedFrom: c.a.movedFrom || '',
+      diff: i < MAX_DIFF ? diffSegments(cap(c.p?.text || ''), cap(c.a.text)) : null,
+    })),
+    impacts,
+    delegations,
+    related,
+    summary: {
+      changed: changed.length,
+      warn: impacts.filter((x) => x.level === 'warn').length,
+      check: impacts.filter((x) => x.level === 'check').length,
+      delegations: delegations.length,
+      ordinances: new Set(impacts.map((x) => x.ordinance.mst)).size,
+    },
+    index: { builtAt: idx.builtAt, refreshed: idx.refreshed.length, pending: idx.pending.length, listError: idx.listError || '' },
+    fieldLabel: FIELDS.find((f) => f.id === fieldOf(v.name))?.label || '',
+  };
+}
+
+export { CIRCLED };
