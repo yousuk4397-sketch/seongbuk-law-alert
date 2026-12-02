@@ -151,6 +151,7 @@ export function parseOrdinance(j, mst = '') {
   return {
     name: info['자치법규명'] || '',
     id: String(info['자치법규ID'] || ''),
+    reason: arr(L['제개정이유']?.['제개정이유내용'] ?? L['제개정이유']).flat(3).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n').trim(), // 조례 제개정이유(있으면)
     mst: String(info['자치법규일련번호'] || mst),
     promulgationNo: info['공포번호'] || '',
     promulgated: ymd(info['공포일자']),
