@@ -16,6 +16,7 @@ const WASTE_LIVE_TEXT = { history: '폐기물관리법과 하위 법령', compar
 export const SCENES = [
   {
     id: '2019-12-31',
+    card: { title: '생활폐기물 수거 안전기준 신설', year: '2019', line: '폐기물 관리 조례 제8조 다음에 안전기준과 예외 사유를 정하는 조문을 새로 둘지 검토', laws: '폐기물관리법 · 시행규칙', ord: '성북구 폐기물 관리 조례' },
     label: '2019. 12. 31.',
     name: '폐기물 · 과거 사례',
     regDt: '20191231',
@@ -37,6 +38,7 @@ export const SCENES = [
   },
   {
     id: '2026-11-12',
+    card: { title: '수거 비용 지원 · 공동주택 안전기준', year: '2026', line: '폐기물 관리 조례 제8조·제8조의2·제10조의3에 지원 근거와 강화된 기준을 반영할지 검토', laws: '폐기물관리법 · 시행령', ord: '성북구 폐기물 관리 조례' },
     label: '2026. 11. 12.',
     name: '폐기물 · 최근 사례',
     regDt: '20261112',
@@ -65,6 +67,7 @@ export const SCENES = [
   },
   {
     id: '2025-01-01',
+    card: { title: '선정 대리인 조문의 항 번호 이동', year: '2025', line: '구세 기본 조례 제7조 제2항이 가리키는 「영 제62조의2제5항」을 「제6항」으로 고칠지 검토', laws: '지방세기본법 시행령', ord: '성북구 구세 기본 조례' },
     label: '2025. 1. 1.',
     name: '지방세 · 과거 사례',
     regDt: '20241231',
@@ -93,6 +96,7 @@ export const SCENES = [
   },
   {
     id: '2018-01-01',
+    card: { title: '재산세 한꺼번에 걷는 기준 10만원 → 20만원', year: '2018', line: '구세 조례 제8조의 「10만원 이하」를 「20만원 이하」로 고칠지 검토 (지금도 고쳐지지 않음)', laws: '지방세법', ord: '성북구 구세 조례' },
     label: '2018. 1. 1.',
     name: '지방세법 · 미정비 사례',
     regDt: '20171226',
@@ -134,6 +138,7 @@ export function publicScene(s) {
     saveAnswers: !!s.saveAnswers,
     pending: s.pending,
     pendingTitle: s.pendingTitle || '',
+    card: s.card || null, // 첫 화면 사례 카드(제목·한 줄 결론)
     liveText: s.liveText || {},
     hasCiteCheck: !!s.citeCheck,
     scenes: SCENES.map((x) => ({ id: x.id, label: x.label, name: x.name, help: x.help || '' })),
