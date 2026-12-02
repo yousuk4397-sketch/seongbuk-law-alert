@@ -14,7 +14,6 @@ const skeleton = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="ske
 const tag = (t) => `<span class="tag">${esc(t)}</span>`;
 const fmtAt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { hour12: false }); };
 const short = (t) => String(t || '').replace(/^서울특별시 성북구 /, '');
-const firstSentence = (t) => { const m = String(t || '').match(/^.*?[다요]\.(?=\s|$)/); return m ? m[0] : String(t || ''); };
 const here = (prefix) => location.hash.startsWith(prefix);
 
 /* ---------- 판정 표시: 세 가지 색으로만 ---------- */
@@ -381,7 +380,10 @@ async function renderLaw(mst) {
   const rows = d.impacts.map((x) => `<tr><td><strong>${esc(short(x.ordinance.name))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(levelKind(x.level))}</td><td>${esc(x.suggestion)}
       <details class="more slim"><summary>조례 문장과 개정 전후</summary><p class="kv"><b>조례</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}${x.after ? `<p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>` : ''}${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)}</p>` : ''}</details></td></tr>`).join('');
   const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.<ul class="plain">${d.delegations.map((x) => `<li><b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`).join('')}</ul></div>` : '';
-  const reason = firstSentence(String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').replace(/^◇\s*개정이유\s*/, '').trim());
+  // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
+  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*/, '').replace(/\s+/g, ' ').trim();
+  const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
+  const reason = first.length > 220 ? `${first.slice(0, 220)}…` : first;
   view.innerHTML = `${back}
     <div class="page-head">
       <div class="case-top">${badge(l.kind)}${d.upcoming ? tag('시행 예정') : ''}<span class="t3">최근 법령 개정 · 법제처 실시간</span></div>
@@ -390,7 +392,7 @@ async function renderLaw(mst) {
     </div>
     ${stepBlock(1, '무엇이 바뀌었나', `
       <p class="law-name">${tag(d.changeType)} <span class="t3">공포 ${esc(d.promulgated)} · 시행 ${esc(d.enforced)} · 바뀐 조문 ${d.changed.length}개</span></p>
-      ${reason ? `<p>${esc(reason)}</p>` : ''}
+      ${reason ? `<p><span class="q-k">개정 이유</span>${esc(reason)}</p>` : ''}
       <details class="more"><summary>바뀐 조문 ${d.changed.length}개 보기</summary>${changed}</details>`)}
     ${stepBlock(2, '어느 조례가 영향받나', `
       ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p><div class="table-wrap"><table class="plain2"><thead><tr><th>성북구 조례</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
