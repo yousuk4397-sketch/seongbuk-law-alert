@@ -44,3 +44,12 @@ test('법제처 응답 읽기: 조례 조문 번호·항, 법령 조문 변경 �
   assert.equal(l.articles[0].movedFrom, '');
   assert.match(l.articles[0].paras[1], /3\. 주택: 20만원 이하/);
 });
+
+test('전체 목록용: 이름에 「조례」가 든 법률, 「…규정」 대통령령도 법령으로 본다', async () => {
+  const { nameKind } = await import('../api/_ordcite.js');
+  assert.equal(nameKind('주민조례발안에 관한 법률'), 'law');
+  assert.equal(nameKind('지방공무원 적극행정 운영규정'), 'law');
+  assert.equal(nameKind('서울특별시 주차장 설치 및 관리 조례'), 'seoul');
+  assert.equal(nameKind('서울특별시 성북구 구세 조례'), 'self');
+  assert.equal(nameKind('어느 위원회'), '');
+});

@@ -24,7 +24,8 @@ export function nameKind(name) {
   const n = String(name || '').trim();
   if (/성북구/.test(n)) return 'self';
   if (/^서울특별시\s.*(?:조례|규칙)$/.test(n)) return 'seoul';
-  if (/(?:법|법률|령|규칙)$/.test(n) && !/조례/.test(n) && n.length <= 40) return 'law';
+  // 「주민조례발안에 관한 법률」처럼 이름에 「조례」가 들어간 법률도 있다 → 끝말로만 가린다. 「…규정」은 대통령령(예: 지방공무원 적극행정 운영규정)
+  if (/(?:법|법률|령|규칙|규정)$/.test(n) && !/조례$/.test(n) && n.length <= 40) return 'law';
   return '';
 }
 
