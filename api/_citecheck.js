@@ -87,6 +87,17 @@ export function amountShift(beforeText, afterText, ordinanceText) {
 }
 export const shiftText = (s) => `조례에 적힌 「${s.old.join('」, 「')}」은 개정 전 기준입니다.${s.new.length ? ` 개정 후 기준은 「${s.new.join('」, 「')}」입니다.` : ''} 조례 반영 검토`;
 
+// 중요도 네 단계: must(개정 필요: 인용이 명백히 틀어짐) / review(개정 검토: 해석 필요) / minor(단순 변경: 문구만 조금) / none(영향 없음)
+export const GRADE_RANK = { must: 0, review: 1, minor: 2, none: 3 };
+export function gradeOf({ status = '', level = '', same, movedTo, shift } = {}) {
+  if (movedTo || /번호 이동|항 없어짐|삭제됨|옛 항 번호/.test(status)) return 'must';
+  if (shift || /금액|항 내용 바뀜|크게 바뀜|개정 뒤 공포 · 인용한 항 확인/.test(status)) return 'review';
+  if (/일부 바뀜/.test(status)) return typeof same === 'number' && same < 0.85 ? 'review' : 'minor';
+  if (/개정 뒤 조례가 고쳐짐/.test(status)) return 'minor';
+  if (level === 'ok' || /그대로/.test(status)) return 'none';
+  return level === 'warn' ? 'review' : 'minor';
+}
+
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const short = (t, k = 140) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
 
@@ -118,6 +129,7 @@ export function checkCitations(cfg) {
           ho,
           status: j.status,
           level: j.level,
+          grade: gradeOf({ status: j.status, level: j.level, same: j.same, movedTo: j.movedTo, shift: !!shift }),
           movedTo: j.movedTo || null,
           suggestion: shift ? shiftText(shift) : j.movedTo
             ? `「${m[0]}」을 「${fixed}」으로 정비 검토 (개정 후 제${n}항은 다른 내용입니다)`

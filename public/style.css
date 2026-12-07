@@ -219,3 +219,8 @@ ol.how li { display: flex; gap: 14px; align-items: flex-start; line-height: 1.65
 .footer .muted { color: var(--fg-4); }
 input.small-input { width: 200px; height: 38px; font-size: 14px; }
 @media (max-width: 640px) { input.small-input { width: 100%; } label.inline { flex-wrap: wrap; } }
+.s-must { color: #B4231F; border-color: #EFA19F; background: #FDEEEE; }
+.grade-chips { margin: 4px 0 6px; align-items: center; }
+.grade-chips .chip b { margin-left: 4px; }
+.chip.c-must:not([aria-pressed="true"]) { border-color: #EFA19F; color: #B4231F; }
+.chip.c-review:not([aria-pressed="true"]) { border-color: #F0B66B; color: #9A5300; }

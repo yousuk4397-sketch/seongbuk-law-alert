@@ -2,7 +2,7 @@
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
 import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { currentIndex, loadIndex } from './_ordindex.js';
-import { judge, similarity, hoText, amountShift, shiftText } from './_citecheck.js';
+import { judge, similarity, hoText, amountShift, shiftText, gradeOf, GRADE_RANK } from './_citecheck.js';
 import { diffSegments } from './_diff.js';
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
@@ -196,7 +196,7 @@ export async function alertDetail(mst, name = '') {
           if (shift) Object.assign(j, { status: '인용한 기준 금액·기간 바뀜', level: 'warn', shift });
           if (j.level === 'ok') continue;
           r = {
-            status: j.status, level: j.level, movedTo: j.movedTo || null,
+            status: j.status, level: j.level, movedTo: j.movedTo || null, same: j.same, shift: !!j.shift,
             suggestion: j.shift ? shiftText(j.shift) : j.movedTo ? `인용한 「제${c.para}항」을 「제${j.movedTo}항」으로 정비 검토 (개정 후 제${c.para}항은 다른 내용)`
               : j.level === 'warn' ? `인용한 제${c.para}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토` : `제${c.para}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인`,
           };
@@ -211,9 +211,9 @@ export async function alertDetail(mst, name = '') {
           const same = similarity(before?.text || '', nowArt.text);
           if (same >= 0.97) continue;
           r = after
-            ? { status: '개정 뒤 조례가 고쳐짐 · 인용한 조 확인', level: 'check', suggestion: `인용한 「${c.article}」이 이번 개정으로 바뀌었습니다. 조례 문맥과 맞는지 확인` }
+            ? { same, status: '개정 뒤 조례가 고쳐짐 · 인용한 조 확인', level: 'check', suggestion: `인용한 「${c.article}」이 이번 개정으로 바뀌었습니다. 조례 문맥과 맞는지 확인` }
             : same >= 0.6
-              ? { status: '인용한 조 문구 일부 바뀜', level: 'check', suggestion: `인용한 「${c.article}」의 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` }
+              ? { same, status: '인용한 조 문구 일부 바뀜', level: 'check', suggestion: `인용한 「${c.article}」의 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` }
               : { status: '인용한 조 내용 크게 바뀜', level: 'warn', suggestion: `인용한 「${c.article}」의 내용이 크게 바뀌었습니다. 조례 문맥과 맞는지 검토` };
         }
         r.before = { label: `개정 전 ${c.article}`, text: short(before?.text, 220) || '(없음)' };
@@ -221,12 +221,11 @@ export async function alertDetail(mst, name = '') {
       }
       impacts.push({
         ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
-        at: c.at, cited: label, snippet: c.snippet, mode: after ? 'after' : 'before', ...r,
+        at: c.at, cited: label, snippet: c.snippet, mode: after ? 'after' : 'before', ...r, grade: gradeOf(r),
       });
     }
   }
-  const rank = { warn: 0, check: 1 };
-  impacts.sort((a, b) => rank[a.level] - rank[b.level] || a.ordinance.name.localeCompare(b.ordinance.name));
+  impacts.sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade] || a.ordinance.name.localeCompare(b.ordinance.name));
 
   // 조례에 맡긴(위임한) 조문이 바뀐 경우: 조례가 직접 인용하지 않아도 새 조례 사항이 생길 수 있다
   const family = familyOf(v.name);
@@ -238,7 +237,9 @@ export async function alertDetail(mst, name = '') {
     .filter((c) => c.kind !== '삭제' && /조례로\s*(?:달리\s*)?정/.test(c.a.text))
     .map((c) => {
       const sentence = (c.a.text.split(/\n|(?<=[다지]\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
-      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220) };
+      // 새로 맡긴 조문이거나 내용이 꽤 바뀌었으면 개정 검토, 표현만 조금 바뀌었으면 단순 변경
+      const grade = c.kind === '신설' || similarity(c.p?.text || '', c.a.text) < 0.95 ? 'review' : 'minor';
+      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220), grade };
     });
 
   const MAX_DIFF = 40;
@@ -261,11 +262,17 @@ export async function alertDetail(mst, name = '') {
       check: impacts.filter((x) => x.level === 'check').length,
       delegations: delegations.length,
       ordinances: new Set(impacts.map((x) => x.ordinance.mst)).size,
+      must: impacts.filter((x) => x.grade === 'must').length,
+      review: impacts.filter((x) => x.grade === 'review').length + delegations.filter((x) => x.grade === 'review').length,
+      minor: impacts.filter((x) => x.grade === 'minor').length + delegations.filter((x) => x.grade === 'minor').length,
+      grade: '', // 아래에서: 가장 중요한 단계
     },
     targets: [], // 아래에서 채움(AI 검토를 고를 수 있는 조례)
     index: { builtAt: idx.builtAt, refreshed: idx.refreshed.length, pending: idx.pending.length, listError: idx.listError || '' },
     fieldLabel: FIELDS.find((f) => f.id === fieldOf(v.name))?.label || '',
   };
+  const s = out.summary;
+  s.grade = s.must ? 'must' : s.review ? 'review' : s.minor ? 'minor' : 'none';
   out.targets = reviewTargets(out);
   return out;
 }
