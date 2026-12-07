@@ -21,7 +21,7 @@ for (let from = 0; from < total; from += STEP) {
   total = j.total;
   Object.assign(scanned, j.scanned);
   ordinances.push(...j.entries);
-  console.log(`${j.from}~${j.to} / ${j.total}: 감시 법령을 인용하는 조례 ${j.entries.length}개`);
+  console.log(`${j.from}~${j.to} / ${j.total}: 법령을 인용하는 조례 ${j.entries.length}개`);
 }
 const out = { builtAt: new Date().toISOString(), total, scanned, ordinances: ordinances.sort((a, b) => a.name.localeCompare(b.name)) };
 const file = path.join('docs', '서비스데이터', '성북구_조례_법령인용색인.json');
