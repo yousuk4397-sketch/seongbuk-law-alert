@@ -278,11 +278,22 @@ export async function alertDetail(mst, name = '') {
 }
 
 // 알림 하나에서 AI 검토를 고를 수 있는 성북구 조례: 영향 판정이 나온 조례, 없으면 조례에 맡긴 조문이 바뀐 경우의 관련 조례
+// 조례별 중요도는 그 조례에 걸린 판정 중 가장 무거운 것. 개정 필요·개정 검토인 조례가 앞에 온다.
+// (화면은 단순 변경·영향 없음 조례에는 AI 초안 버튼을 앞세우지 않는다)
 export function reviewTargets(detail) {
   const seen = new Map();
-  for (const x of detail.impacts) if (!seen.has(x.ordinance.mst)) seen.set(x.ordinance.mst, { mst: x.ordinance.mst, name: x.ordinance.name, why: '바뀐 조문 인용' });
-  if (detail.delegations.length) for (const r of detail.related.slice(0, 3)) if (!seen.has(r.mst)) seen.set(r.mst, { mst: r.mst, name: r.name, why: '이 법령 인용' });
-  return [...seen.values()];
+  const heavier = (a, b) => (GRADE_RANK[a] <= GRADE_RANK[b] ? a : b);
+  const add = (mst, name, why, grade = 'minor') => {
+    const t = seen.get(mst);
+    if (t) t.grade = heavier(t.grade, grade);
+    else seen.set(mst, { mst, name, why, grade });
+  };
+  for (const x of detail.impacts) add(x.ordinance.mst, x.ordinance.name, '바뀐 조문 인용', x.grade);
+  if (detail.delegations.length) {
+    const dg = detail.delegations.map((x) => x.grade || 'minor').reduce(heavier, 'none');
+    for (const r of detail.related.slice(0, 3)) add(r.mst, r.name, '이 법령 인용', dg);
+  }
+  return [...seen.values()].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade]);
 }
 
 export { CIRCLED };

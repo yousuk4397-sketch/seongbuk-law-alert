@@ -497,10 +497,13 @@ function drawLawAI(d) {
   const pick = state.pick[d.mst] || targets[0].mst;
   const key = `${d.mst}|${pick}`;
   const r = state.review[key];
-  const chooser = targets.length > 1 ? `<div class="chips" role="group" aria-label="조례 고르기">${targets.map((t) => `<button class="chip" data-act="pick-ord" data-mst="${esc(d.mst)}" data-ord="${esc(t.mst)}" aria-pressed="${t.mst === pick}">${esc(short(t.name))}</button>`).join('')}</div>` : `<p class="law-name"><strong>${esc(short(targets[0].name))}</strong></p>`;
+  const tag = (t) => (STATUS[t.grade] ? ` · ${STATUS[t.grade][0]}` : '');
+  const chooser = targets.length > 1 ? `<div class="chips" role="group" aria-label="조례 고르기">${targets.map((t) => `<button class="chip" data-act="pick-ord" data-mst="${esc(d.mst)}" data-ord="${esc(t.mst)}" aria-pressed="${t.mst === pick}">${esc(short(t.name))}${esc(tag(t))}</button>`).join('')}</div>` : `<p class="law-name"><strong>${esc(short(targets[0].name))}</strong></p>`;
+  const light = ['minor', 'none'].includes((targets.find((t) => t.mst === pick) || {}).grade);
   const again = `<button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-ord="${esc(pick)}" data-refresh="1">다시 검토</button>`;
   let body;
   if (state.reviewing.has(key)) body = waitHtml('법제처에서 개정 전후 조문과 현행 조례를 받아 대조하고 개정 초안을 만듭니다.');
+  else if (!r && light) body = `<p class="t2"><b>초안이 필요 없어 보입니다.</b> 이 조례가 인용한 조문은 문구만 바뀌었거나 그대로여서, 조례를 고칠 일은 없을 것으로 판정했습니다.</p><button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-ord="${esc(pick)}">그래도 AI로 확인하기</button>`;
   else if (!r) body = `<p class="t2">조례를 고르고 버튼을 누르면 AI가 고칠 조문과 개정 초안(신구조문대비표)을 만듭니다. 서버의 판정 결과를 함께 넘기고, AI 초안은 서버가 다시 검사합니다.</p><button class="btn primary" data-act="law-ai" data-mst="${esc(d.mst)}" data-ord="${esc(pick)}">AI로 조문 대조 · 초안 만들기</button>`;
   else body = aiResultHtml(r, `law:${key}`, again);
   box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}`;
@@ -591,6 +594,7 @@ function renderHelp() {
       <li>${badge('minor')} 인용한 조문의 표현만 조금 바뀌었습니다(용어·부처 이름 등).</li>
       <li>${badge('none')} 바뀐 조문을 가리키는 성북구 조례가 없거나, 조례가 이미 맞습니다.</li>
     </ul>
+    <p class="t2">AI 개정 초안은 「개정 필요」·「개정 검토」인 조례에서 만듭니다. 「단순 변경」·「영향 없음」은 초안이 필요 없다고 안내하고, 필요하면 「그래도 AI로 확인하기」로 확인할 수 있습니다.</p>
     <div class="notice warn"><strong>꼭 알아 둘 점</strong>AI 판단은 참고 의견입니다. 고칠지와 문안은 담당자가 법령과 조례 원문으로 확인해 결정합니다. 화면마다 맨 아래 「근거와 기술 정보」에 원문 링크와 AI 기록이 있습니다.</div>
     <p class="actions"><a class="btn primary" href="#/">검토 목록으로</a></p>`;
 }
