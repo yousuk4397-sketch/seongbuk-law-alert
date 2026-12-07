@@ -15,7 +15,7 @@ export const ITEMS = [
   {
     id: 'decree-62-2',
     alertMst: '268055', // 대통령령 제35175호
-    verdictBadge: '검토 필요',
+    verdictBadge: '개정 필요', // 인용한 항이 다른 번호로 옮겨짐(서버 규칙: 개정 필요)
     reviewLine: '구세 기본 조례 제7조 제2항: 인용한 「영 제62조의2제5항」을 제6항으로 정비 검토 (항 번호 이동)',
     kind: '시행령',
     lawName: '지방세기본법 시행령',

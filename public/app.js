@@ -18,8 +18,11 @@ const here = (prefix) => location.hash.startsWith(prefix);
 
 /* ---------- 판정 표시: 세 가지 색으로만 ---------- */
 // 고칠지 검토(주황) / 확인 필요(회색) / 영향 없음·고칠 필요 낮음(초록). 법이 「할 수 있다」로 정한 것은 「· 재량」을 붙인다.
+// 중요도: 개정 필요(빨강) / 개정 검토(주황) / 단순 변경(회색) / 영향 없음(초록)
 const STATUS = {
-  review: ['고칠지 검토', 's-review'],
+  must: ['개정 필요', 's-must'],
+  review: ['개정 검토', 's-review'],
+  minor: ['단순 변경', 's-check'],
   check: ['확인 필요', 's-check'],
   none: ['영향 없음', 's-none'],
   low: ['고칠 필요 낮음', 's-none'],
@@ -29,12 +32,14 @@ const badge = (kind, extra = '') => { const [t, c] = STATUS[kind] || STATUS.chec
 // 사례·AI가 쓰는 말 → 세 가지
 function verdictKind(v) {
   const t = String(v || '').trim();
+  if (/^개정 필요/.test(t)) return 'must';
   if (/개정 검토 필요|검토 필요|조례 미정비|반영 검토/.test(t)) return 'review';
   if (/불필요/.test(t)) return 'low';
   return 'check';
 }
 const isDiscretion = (v) => /재량/.test(String(v || ''));
 const levelKind = (level) => (level === 'warn' ? 'review' : level === 'check' ? 'check' : 'same');
+const gradeKind = (x) => (x.grade ? (x.grade === 'none' ? 'same' : x.grade) : levelKind(x.level)); // 서버가 정한 중요도
 
 /* ---------- 신구조문대비표 복사·Word 내려받기 ---------- */
 const KEEP = /^(?:\((?:생\s*략|현행과\s*같음|신\s*설)\)|<\s*신\s*설\s*>)$/;
@@ -116,7 +121,7 @@ const state = {
   review: {}, // 최근 개정 × 조례 AI 검토 결과
   reviewing: new Set(),
   pick: {}, // 최근 개정 화면에서 고른 조례
-  home: { days: 7, q: '', onlyImpact: true },
+  home: { days: 7, q: '', grade: 'important' }, // grade: important(개정 필요·검토) / must / review / minor / none / all
   changes: new Map(), // 판 번호 → 날짜별 변경 목록에서 온 개정(성북구 조례와 연결된 법령만)
   days: {}, // 날짜(YYYYMMDD) → { changed, linked, error } 받아 둔 날짜
   lawName: {}, // 판 번호 → 법령 이름(판정·AI 검토에 함께 보낸다)
@@ -187,8 +192,8 @@ async function renderHome() {
     <div class="filters">
       <label class="inline">기간 <select id="h-days">${[[3, '최근 3일'], [7, '최근 7일'], [14, '최근 14일'], [30, '최근 30일']].map(([d, t]) => `<option value="${d}"${d === state.home.days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="inline">찾기 <input type="search" id="h-q" value="${esc(state.home.q)}" placeholder="법령 · 조례 이름" class="small-input"></label>
-      <label class="check"><input type="checkbox" id="h-only"${state.home.onlyImpact ? ' checked' : ''}> 성북구 조례에 영향 있는 것만</label>
     </div>
+    <div class="chips grade-chips" id="grade-chips" role="group" aria-label="중요도"></div>
     <p class="t3" id="recent-status" aria-live="polite"></p>
     <div id="recent-list">${skeleton(4)}</div>`;
   try {
@@ -234,25 +239,42 @@ async function loadRecent() {
   };
   await Promise.all([worker(), worker(), worker()]);
 }
-const hasImpact = (d) => d && !d.error && (d.summary.warn || d.summary.check || d.summary.delegations);
-function recentVisible() {
+// 개정 하나의 중요도(판정 전이면 'wait')
+const gradeOfDetail = (d) => (!d ? 'wait' : d.error ? 'wait' : d.summary.grade || (d.summary.warn ? 'review' : d.summary.check || d.summary.delegations ? 'minor' : 'none'));
+const GRADE_ORDER = { must: 0, review: 1, wait: 2, minor: 3, none: 4 };
+const GRADE_FILTER = {
+  important: (g) => g === 'must' || g === 'review' || g === 'wait',
+  must: (g) => g === 'must', review: (g) => g === 'review', minor: (g) => g === 'minor', none: (g) => g === 'none', all: () => true,
+};
+function recentInWindow() {
   const days = new Set(dayList(state.home.days));
   const q = state.home.q.trim().replace(/\s+/g, '');
   return [...state.changes.values()]
     .filter((a) => days.has(a.day))
-    .filter((a) => !q || a.name.replace(/\s+/g, '').includes(q) || (state.detail[a.mst]?.impacts || []).some((x) => x.ordinance.name.replace(/\s+/g, '').includes(q)))
-    .filter((a) => !state.home.onlyImpact || !state.detail[a.mst] || hasImpact(state.detail[a.mst]))
-    .sort((a, b) => b.day.localeCompare(a.day) || (a.relation === b.relation ? b.ords - a.ords : a.relation === 'direct' ? -1 : 1));
+    .filter((a) => !q || a.name.replace(/\s+/g, '').includes(q) || (state.detail[a.mst]?.impacts || []).some((x) => x.ordinance.name.replace(/\s+/g, '').includes(q)));
+}
+function recentVisible() {
+  const f = GRADE_FILTER[state.home.grade] || GRADE_FILTER.important;
+  return recentInWindow()
+    .map((a) => ({ a, g: gradeOfDetail(state.detail[a.mst]) }))
+    .filter((x) => f(x.g))
+    .sort((x, y) => GRADE_ORDER[x.g] - GRADE_ORDER[y.g] || y.a.day.localeCompare(x.a.day) || (x.a.relation === y.a.relation ? y.a.ords - x.a.ords : x.a.relation === 'direct' ? -1 : 1))
+    .map((x) => x.a);
 }
 // 개정 한 줄 결론(판정이 오면 채운다)
 function recentLine(d) {
   if (!d) return { kind: null, text: '성북구 조례 영향을 확인하는 중…' };
   if (d.error) return { kind: 'check', text: '자세한 내용을 가져오지 못했습니다. 눌러서 다시 확인하세요.' };
-  const w = d.impacts.find((x) => x.level === 'warn');
-  if (w) return { kind: 'review', text: `${short(w.ordinance.name)} ${w.at.article}: ${w.suggestion}` };
-  const c = d.impacts.find((x) => x.level === 'check');
-  if (c) return { kind: 'check', text: `${short(c.ordinance.name)} 등 ${d.summary.ordinances}개 조례에서 인용한 조문이 바뀌었습니다. 맞는지 확인하세요.` };
-  if (d.summary.delegations) return { kind: 'check', text: `법령이 조례에 맡긴 조문 ${d.summary.delegations}개가 바뀌었습니다. 새로 정할 사항이 있는지 확인하세요.` };
+  const g = gradeOfDetail(d);
+  const first = (grade) => d.impacts.find((x) => (x.grade || '') === grade);
+  if (g === 'must') { const x = first('must'); return { kind: 'must', text: `${short(x.ordinance.name)} ${x.at.article}: ${x.suggestion}` }; }
+  if (g === 'review') {
+    const x = first('review');
+    if (x) return { kind: 'review', text: `${short(x.ordinance.name)} ${x.at.article}: ${x.suggestion}` };
+    const dl = d.delegations.find((y) => y.grade === 'review');
+    return { kind: 'review', text: `법령이 조례에 맡긴 조문(${dl?.article || ''})이 ${dl?.kind === '신설' ? '새로 생겼습니다' : '바뀌었습니다'}. 성북구 조례에 정할 사항이 있는지 검토하세요.` };
+  }
+  if (g === 'minor') return { kind: 'minor', text: `조례가 인용한 조문의 표현만 조금 바뀌었습니다${d.summary.ordinances ? `(${d.summary.ordinances}개 조례)` : ''}. 내용 변화는 크지 않아 보입니다.` };
   return { kind: 'none', text: '바뀐 조문을 인용한 성북구 조례가 없습니다.' };
 }
 const lawHref = (a) => `#law/${encodeURIComponent(a.mst)}/${encodeURIComponent(a.name)}`;
@@ -279,7 +301,8 @@ function drawRecent() {
   const judged = inWindow.filter((a) => state.detail[a.mst]).length;
   box.innerHTML = list.length ? `<div class="recent-list">${list.map((a) => recentCard(a, seen)).join('')}</div>`
     : got.length < days.length ? skeleton(4)
-      : `<div class="notice"><strong>${state.home.onlyImpact ? '이 기간에 성북구 조례에 영향을 주는 법령 개정이 없습니다.' : '이 기간에 성북구 조례와 연결된 법령 개정이 없습니다.'}</strong>기간을 늘리거나 「영향 있는 것만」을 끄면 더 볼 수 있습니다.</div>`;
+      : `<div class="notice"><strong>이 기간에 해당하는 법령 개정이 없습니다.</strong>기간을 늘리거나 위의 단계 버튼에서 「전체」를 눌러 보세요.</div>`;
+  drawGradeChips();
   const st = document.getElementById('recent-status');
   const changed = got.reduce((n, d) => n + (state.days[d].changed || 0), 0);
   if (st) st.textContent = [
@@ -290,19 +313,39 @@ function drawRecent() {
   const s2 = loadSeen(); list.forEach((a) => s2.add(a.mst)); saveSeen(s2);
   watchCards();
 }
-// 판정은 화면에 보이는 카드부터 3개씩 차례로(카드가 많아도 한꺼번에 부르지 않는다)
+// 단계 버튼: 판정이 끝난 개정 수를 단계별로 센다
+function drawGradeChips() {
+  const el = document.getElementById('grade-chips');
+  if (!el) return;
+  const n = { must: 0, review: 0, minor: 0, none: 0, wait: 0 };
+  for (const a of recentInWindow()) n[gradeOfDetail(state.detail[a.mst])]++;
+  const all = Object.values(n).reduce((x, y) => x + y, 0);
+  const chip = (v, label, count, cls = '') => `<button class="chip ${cls}" data-act="grade" data-v="${v}" aria-pressed="${state.home.grade === v}">${label} <b>${count}</b></button>`;
+  el.innerHTML = [
+    chip('important', '중요한 것(개정 필요·검토)', n.must + n.review),
+    chip('must', '개정 필요', n.must, 'c-must'), chip('review', '개정 검토', n.review, 'c-review'),
+    chip('minor', '단순 변경', n.minor), chip('none', '영향 없음', n.none), chip('all', '전체', all),
+  ].join('') + (n.wait ? `<span class="t3">판정 중 ${n.wait}건 · 끝나는 대로 숫자가 바뀝니다</span>` : '');
+}
+
+// 판정은 화면에 보이는 카드부터, 나머지는 뒤이어 3개씩 차례로(한꺼번에 부르지 않는다).
+// 중요도 칩 숫자가 맞으려면 기간 안의 모든 법령이 판정돼야 하므로 보이지 않는 것도 뒤에 줄 세운다.
 const detailQueue = [];
 let detailRunning = 0;
 let cardObserver = null;
 function watchCards() {
   if (!('IntersectionObserver' in window)) { document.querySelectorAll('.recent-card').forEach((el) => queueDetail(el.dataset.mst)); return; }
-  if (!cardObserver) cardObserver = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) queueDetail(e.target.dataset.mst); }), { rootMargin: '300px' });
+  if (!cardObserver) cardObserver = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) queueDetail(e.target.dataset.mst, true); }), { rootMargin: '300px' });
   cardObserver.disconnect();
   document.querySelectorAll('.recent-card').forEach((el) => { if (!state.detail[el.dataset.mst]) cardObserver.observe(el); });
+  for (const a of recentInWindow()) queueDetail(a.mst);
 }
-function queueDetail(mst) {
-  if (!mst || state.detail[mst] || state.loading.has(mst) || detailQueue.includes(mst)) return;
-  detailQueue.push(mst); pumpDetails();
+function queueDetail(mst, front = false) {
+  if (!mst || state.detail[mst] || state.loading.has(mst)) return;
+  const i = detailQueue.indexOf(mst);
+  if (i >= 0) { if (!front) return; detailQueue.splice(i, 1); }
+  if (front) detailQueue.unshift(mst); else detailQueue.push(mst);
+  pumpDetails();
 }
 function pumpDetails() {
   while (detailRunning < 3 && detailQueue.length) {
@@ -362,7 +405,7 @@ function drawCaseCompare(s, it, c) {
   else if (c.newArticle) compare = `<p class="t3">새로 생긴 조문입니다.</p><div class="law-text">${esc(c.newArticle.body)}</div>${c.moved ? `<p class="t3">이 조문이 들어오면서 종전 ${esc(c.moved.fromArticle)}는 ${esc(c.moved.toArticle)}로 옮겨졌습니다.</p>` : ''}`;
   document.getElementById('cmp-box').innerHTML = `${sum}<details class="more"><summary>개정 전후 조문 보기</summary>${compare}<p class="t3">${esc(c.dates?.note || '')}</p></details>`;
   // ② 영향 조례: 서버 인용 점검이 있으면 그 표, 없으면 사례에서 정한 검토 방향
-  const rows = (c.citations || []).map((x) => `<tr><td><strong>${esc(x.article)}${x.paragraph ? ` ${esc(x.paragraph)}` : ''}</strong><br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(levelKind(x.level))}</td><td>${esc(x.suggestion)}
+  const rows = (c.citations || []).map((x) => `<tr><td><strong>${esc(x.article)}${x.paragraph ? ` ${esc(x.paragraph)}` : ''}</strong><br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(gradeKind(x))}</td><td>${esc(x.suggestion)}
       <details class="more slim"><summary>개정 전후 내용</summary><p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p><p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)} ${tag('같은 내용이 옮겨 간 곳')}</p>` : ''}</details></td></tr>`).join('');
   const ord = s.ordinance;
   document.getElementById('impact-box').innerHTML = `
@@ -418,9 +461,9 @@ async function renderLaw(mst, name = '') {
   const changed = d.changed.length
     ? `${legend}${d.changed.map((c) => `<details class="more slim"><summary>${esc(c.article)}${c.title ? `(${esc(c.title)})` : ''} ${tag(c.kind)}${c.movedFrom ? ` ${tag(`${c.movedFrom}에서 옮겨 옴`)}` : ''}</summary>${c.diff ? `<div class="cols"><div><p class="col-h">바뀌기 전</p><div class="law-text">${segHtml(c.diff.before) || '(없음)'}</div></div><div><p class="col-h">바뀐 후</p><div class="law-text">${segHtml(c.diff.after)}</div></div></div>` : '<p class="t3">조문이 많아 비교는 법제처 원문에서 보세요.</p>'}</details>`).join('')}`
     : '<p class="t3">법제처가 이번 판에서 바뀐 것으로 표시한 조문이 없습니다(제목·부칙만 바뀐 개정일 수 있습니다).</p>';
-  const rows = d.impacts.map((x) => `<tr><td><strong>${esc(short(x.ordinance.name))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(levelKind(x.level))}</td><td>${esc(x.suggestion)}
+  const rows = d.impacts.map((x) => `<tr><td><strong>${esc(short(x.ordinance.name))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(gradeKind(x))}</td><td>${esc(x.suggestion)}
       <details class="more slim"><summary>조례 문장과 개정 전후</summary><p class="kv"><b>조례</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}${x.after ? `<p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>` : ''}${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)}</p>` : ''}</details></td></tr>`).join('');
-  const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.<ul class="plain">${d.delegations.map((x) => `<li><b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`).join('')}</ul></div>` : '';
+  const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.<ul class="plain">${d.delegations.map((x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`).join('')}</ul></div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
   const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*/, '').replace(/\s+/g, ' ').trim();
   const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
@@ -541,10 +584,11 @@ function renderHelp() {
       <li><span class="step-n" aria-hidden="true">3</span><div><b>「AI로 조문 대조 · 초안 만들기」를 누릅니다.</b><br>30~60초 뒤 고칠 조문과 개정 초안이 나옵니다. 신구조문대비표를 복사해 한글 문서에 붙여 넣거나 Word로 내려받습니다.</div></li>
       <li><span class="step-n" aria-hidden="true">4</span><div><b>현황판에 진행 상황을 적습니다.</b><br>진행 상태 · 담당자 · 기한 · 메모</div></li>
     </ol>
-    <h3 class="sec-h">판정 표시</h3>
+    <h3 class="sec-h">중요도 표시</h3>
     <ul class="plain legend-list">
-      <li>${badge('review')} 조례를 고칠지 검토할 곳이 있습니다. 「· 재량」은 법이 「할 수 있다」로 정해 꼭 고칠 필요는 없는 경우입니다.</li>
-      <li>${badge('check')} 바뀐 내용과 조례가 맞는지 담당자가 확인해야 합니다.</li>
+      <li>${badge('must')} 조례가 가리키는 법령 조문·항이 다른 번호로 옮겨지거나 삭제되어 인용이 틀어졌습니다. 고쳐야 할 가능성이 큽니다.</li>
+      <li>${badge('review')} 인용한 조문 내용이나 금액·기간 기준이 바뀌었거나, 법령이 조례에 맡긴 조문이 생기거나 바뀌었습니다. 해석해서 고칠지 정합니다. 「· 재량」은 법이 「할 수 있다」로 정한 경우입니다.</li>
+      <li>${badge('minor')} 인용한 조문의 표현만 조금 바뀌었습니다(용어·부처 이름 등).</li>
       <li>${badge('none')} 바뀐 조문을 가리키는 성북구 조례가 없거나, 조례가 이미 맞습니다.</li>
     </ul>
     <div class="notice warn"><strong>꼭 알아 둘 점</strong>AI 판단은 참고 의견입니다. 고칠지와 문안은 담당자가 법령과 조례 원문으로 확인해 결정합니다. 화면마다 맨 아래 「근거와 기술 정보」에 원문 링크와 AI 기록이 있습니다.</div>
@@ -581,6 +625,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
+  if (act === 'grade') { state.home.grade = b.dataset.v; drawRecent(); }
   if (act === 'case-ai') runCaseAI(b.dataset.scene, b.dataset.item, !!b.dataset.refresh);
   if (act === 'law-ai') runLawAI(b.dataset.mst, b.dataset.ord, !!b.dataset.refresh);
   if (act === 'pick-ord') { state.pick[b.dataset.mst] = b.dataset.ord; drawLawAI(state.detail[b.dataset.mst]); }
@@ -602,7 +647,6 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.id === 'h-days') { state.home.days = Number(t.value); loadRecent(); return; }
-  if (t.id === 'h-only') { state.home.onlyImpact = t.checked; drawRecent(); return; }
   if (t.id === 'import-file') {
     try {
       const j = JSON.parse(await t.files[0].text());

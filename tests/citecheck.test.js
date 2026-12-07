@@ -61,3 +61,15 @@ test('개정 뒤 공포된 조례: 조례 문장이 개정 후 항과 맞으면 
   assert.equal(r.level, 'warn');
   assert.equal(r.movedTo, 7);
 });
+
+test('중요도 네 단계: 항 번호 이동은 개정 필요, 금액 바뀜은 개정 검토, 문구 조금은 단순 변경', async () => {
+  const { gradeOf } = await import('../api/_citecheck.js');
+  assert.equal(gradeOf({ status: '항 번호 이동', movedTo: 6 }), 'must');
+  assert.equal(gradeOf({ status: '조 번호 이동 (제8조 → 제9조)' }), 'must');
+  assert.equal(gradeOf({ status: '인용한 조가 삭제됨' }), 'must');
+  assert.equal(gradeOf({ status: '인용한 기준 금액·기간 바뀜', shift: true }), 'review');
+  assert.equal(gradeOf({ status: '항 내용 바뀜', level: 'warn' }), 'review');
+  assert.equal(gradeOf({ status: '같은 항, 문구 일부 바뀜', same: 0.93 }), 'minor');
+  assert.equal(gradeOf({ status: '인용한 조 문구 일부 바뀜', same: 0.7 }), 'review');
+  assert.equal(gradeOf({ status: '그대로', level: 'ok' }), 'none');
+});
