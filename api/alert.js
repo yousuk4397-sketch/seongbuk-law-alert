@@ -4,11 +4,13 @@ import { alertDetail } from './_alerts.js';
 import { hasKey } from './_lawapi.js';
 
 export default async function handler(req, res) {
-  const mst = String(getQuery(req).mst || '');
+  const q = getQuery(req);
+  const mst = String(q.mst || '');
+  const name = String(q.name || '').slice(0, 120);
   if (!/^\d{1,9}$/.test(mst)) return send(res, 400, { error: '판 번호가 올바르지 않습니다.' });
   if (!hasKey()) return send(res, 200, { error: '법제처 키(LAW_OC)가 비어 있습니다.' });
   try {
-    const r = await alertDetail(mst);
+    const r = await alertDetail(mst, name);
     send(res, 200, r, r.error ? 0 : 86400);
   } catch (e) {
     send(res, 200, { error: e.reasonText || '자세한 내용을 가져오지 못했습니다.' });

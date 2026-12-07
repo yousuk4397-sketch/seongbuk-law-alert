@@ -72,13 +72,18 @@ export async function listVersions(name) {
 // ---------- 날짜별 변경 법령 ----------
 // 법제처 「법령 변경이력」: 그날 법제처에 등록된 모든 법령 변경(제정·개정·폐지). 하루 수백 건이라 여러 쪽을 받는다.
 export async function listChangesByDate(ymd) {
-  const rows = [];
-  for (let page = 1; page <= 20; page++) {
-    const j = await drf('lawSearch', { target: 'lsHstInf', regDt: String(ymd), display: '100', page: String(page) });
+  const page = async (n) => {
+    const j = await drf('lawSearch', { target: 'lsHstInf', regDt: String(ymd), display: '100', page: String(n) }, 25000);
     const s = Object.values(j)[0] || {};
-    const list = arr(s.law);
-    rows.push(...list);
-    if (rows.length >= Number(s.totalCnt || 0) || list.length < 100) break;
+    return { list: arr(s.law), total: Number(s.totalCnt || 0) };
+  };
+  // 첫 쪽에서 전체 수를 보고, 나머지 쪽은 4개씩 동시에 받는다(하루 700건이면 8쪽)
+  const first = await page(1);
+  const pages = Math.min(Math.ceil(first.total / 100), 20);
+  const rows = [...first.list];
+  for (let p = 2; p <= pages; p += 4) {
+    const batch = await Promise.all(Array.from({ length: Math.min(4, pages - p + 1) }, (_, i) => page(p + i)));
+    for (const b of batch) rows.push(...b.list);
   }
   return rows;
 }

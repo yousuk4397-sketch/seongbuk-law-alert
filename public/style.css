@@ -217,3 +217,5 @@ ol.how li { display: flex; gap: 14px; align-items: flex-start; line-height: 1.65
 .footer { background: var(--gray-100); color: #CDD1D5; padding: 28px 0; font-size: 14px; }
 .footer p { margin: 4px 0; }
 .footer .muted { color: var(--fg-4); }
+input.small-input { width: 200px; height: 38px; font-size: 14px; }
+@media (max-width: 640px) { input.small-input { width: 100%; } label.inline { flex-wrap: wrap; } }
