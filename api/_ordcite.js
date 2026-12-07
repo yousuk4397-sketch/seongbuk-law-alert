@@ -16,11 +16,23 @@ function aliases(text) {
   return map;
 }
 
-const short = (t, k = 160) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
+const short = (t, k = 140) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
 const num = (s) => (s ? Number(String(s).match(/\d+/)[0]) : null);
 
-// ord: parseOrdinance 결과. 반환: { aliases, cites:[{law, article, para, ho, at:{article,title,paragraph}, snippet}], mentions:[법령명] }
-export function extractCitations(ord) {
+// 인용된 이름의 종류: 법령(법률·대통령령·부령) / 서울시 조례·규칙 / 성북구 자치법규(자기 자신 등, 뺀다) / 그 밖(뺀다)
+export function nameKind(name) {
+  const n = String(name || '').trim();
+  if (/성북구/.test(n)) return 'self';
+  if (/^서울특별시\s.*(?:조례|규칙)$/.test(n)) return 'seoul';
+  // 「주민조례발안에 관한 법률」처럼 이름에 「조례」가 들어간 법률도 있다 → 끝말로만 가린다. 「…규정」은 대통령령(예: 지방공무원 적극행정 운영규정)
+  if (/(?:법|법률|령|규칙|규정)$/.test(n) && !/조례$/.test(n) && n.length <= 40) return 'law';
+  return '';
+}
+
+// ord: parseOrdinance 결과. opts.all: 감시 법령뿐 아니라 모든 법령·서울시 조례 인용을 뽑는다(전체 목록용)
+// 반환: { aliases, cites:[{law, article, para, ho, at:{article,title,paragraph}, snippet}], mentions:[법령명] }
+export function extractCitations(ord, opts = {}) {
+  const keep = opts.all ? (n) => ['law', 'seoul'].includes(nameKind(n)) : (n) => WATCH_NAMES.has(n);
   const all = ord.articles.map((a) => a.text).join('\n');
   const alias = aliases(all);
   const aliasKeys = Object.keys(alias).sort((a, b) => b.length - a.length);
@@ -46,7 +58,7 @@ export function extractCitations(ord) {
         else if (al) law = alias[al] ? `${alias[al]}${alSub ? ` ${alSub}` : ''}` : '';
         if (!law) continue;
         last = law;
-        if (!WATCH_NAMES.has(law)) continue;
+        if (!keep(law)) continue;
         if (!art) { mentions.add(law); continue; }
         const at = { article: a.no, title: a.title, paragraph: pn ? '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[Number(pn) - 1] : '' };
         const snippet = short(text);

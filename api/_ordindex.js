@@ -19,10 +19,10 @@ async function pool(items, n, fn) {
   return out;
 }
 
-// 조례 하나를 색인 항목으로. 감시 법령을 인용하지 않으면 null
+// 조례 하나를 색인 항목으로. 법령을 하나도 인용하지 않으면 null
 export async function indexOne(row) {
   const o = await getOrdinance(row.mst);
-  const { cites, mentions, aliases } = extractCitations(o);
+  const { cites, mentions, aliases } = extractCitations(o, { all: true }); // 모든 법령 인용(감시 법령은 그중 일부)
   if (!cites.length && !mentions.length) return null;
   return { id: row.id, mst: o.mst, name: o.name || row.name, promulgated: o.promulgated || row.promulgated, enforced: o.enforced || row.enforced, promulgationNo: o.promulgationNo, aliases, mentions, cites };
 }

@@ -5,11 +5,11 @@ import { hasKey } from './_lawapi.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'POST 요청만 받습니다.' });
-  const { mst, ordinance, refresh } = await readBody(req);
+  const { mst, ordinance, refresh, name } = await readBody(req);
   if (!/^\d{1,9}$/.test(String(mst || '')) || !/^\d{1,9}$/.test(String(ordinance || ''))) return send(res, 400, { error: '판 번호가 올바르지 않습니다.' });
   if (!hasKey()) return send(res, 200, { error: '법제처 키(LAW_OC)가 비어 있어 개정 조문을 가져올 수 없습니다.' });
   try {
-    send(res, 200, await reviewAlert(String(mst), String(ordinance), { refresh: !!refresh }));
+    send(res, 200, await reviewAlert(String(mst), String(ordinance), { refresh: !!refresh, name: String(name || '').slice(0, 120) }));
   } catch (e) {
     send(res, 200, { error: e.reasonText || '검토하지 못했습니다.' });
   }

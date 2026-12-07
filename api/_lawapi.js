@@ -69,6 +69,25 @@ export async function listVersions(name) {
     .sort((a, b) => b.enforced.localeCompare(a.enforced) || b.promulgated.localeCompare(a.promulgated) || Number(b.mst) - Number(a.mst));
 }
 
+// ---------- 날짜별 변경 법령 ----------
+// 법제처 「법령 변경이력」: 그날 법제처에 등록된 모든 법령 변경(제정·개정·폐지). 하루 수백 건이라 여러 쪽을 받는다.
+export async function listChangesByDate(ymd) {
+  const page = async (n) => {
+    const j = await drf('lawSearch', { target: 'lsHstInf', regDt: String(ymd), display: '100', page: String(n) }, 25000);
+    const s = Object.values(j)[0] || {};
+    return { list: arr(s.law), total: Number(s.totalCnt || 0) };
+  };
+  // 첫 쪽에서 전체 수를 보고, 나머지 쪽은 4개씩 동시에 받는다(하루 700건이면 8쪽)
+  const first = await page(1);
+  const pages = Math.min(Math.ceil(first.total / 100), 20);
+  const rows = [...first.list];
+  for (let p = 2; p <= pages; p += 4) {
+    const batch = await Promise.all(Array.from({ length: Math.min(4, pages - p + 1) }, (_, i) => page(p + i)));
+    for (const b of batch) rows.push(...b.list);
+  }
+  return rows;
+}
+
 // ---------- 법령 본문 ----------
 export const articleNo = (n, g) => `제${Number(n)}조${g && Number(g) ? `의${Number(g)}` : ''}`;
 
@@ -151,6 +170,7 @@ export function parseOrdinance(j, mst = '') {
   return {
     name: info['자치법규명'] || '',
     id: String(info['자치법규ID'] || ''),
+    reason: arr(L['제개정이유']?.['제개정이유내용'] ?? L['제개정이유']).flat(3).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n').trim(), // 조례 제개정이유(있으면)
     mst: String(info['자치법규일련번호'] || mst),
     promulgationNo: info['공포번호'] || '',
     promulgated: ymd(info['공포일자']),

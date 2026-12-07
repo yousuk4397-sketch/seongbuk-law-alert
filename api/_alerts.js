@@ -1,7 +1,7 @@
 // 알림: 감시 법령(폐기물관리법·지방세기본법·지방세법과 시행령·시행규칙)의 새 판을 찾고,
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
-import { WATCH, FIELDS, fieldOf, listVersions, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
-import { currentIndex } from './_ordindex.js';
+import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
+import { currentIndex, loadIndex } from './_ordindex.js';
 import { judge, similarity, hoText, amountShift, shiftText } from './_citecheck.js';
 import { diffSegments } from './_diff.js';
 
@@ -53,7 +53,71 @@ export async function recentAlerts(days = 180) {
 }
 
 // 이 판(mst)이 감시 법령의 판인지 확인하고, 바로 앞 판을 찾는다(아무 번호로 법제처를 부르지 못하게)
-async function findVersion(mst) {
+// ---------- 성북구 조례와 연결된 법령(색인 기준) ----------
+const sq = (n) => String(n || '').replace(/\s+/g, '');
+const famKey = (n) => sq(n).replace(/시행령$|시행규칙$/, '');
+let linkCache = null;
+function linkedLaws() {
+  if (linkCache) return linkCache;
+  const direct = new Map(); const fam = new Map();
+  for (const o of loadIndex().ordinances) {
+    for (const n of new Set([...o.cites.map((c) => c.law), ...o.mentions])) {
+      if (/^서울특별시/.test(n)) continue; // 서울시 조례는 법령 변경 목록에 나오지 않는다
+      if (!direct.has(sq(n))) direct.set(sq(n), new Set());
+      direct.get(sq(n)).add(o.mst);
+      if (!fam.has(famKey(n))) fam.set(famKey(n), new Set());
+      fam.get(famKey(n)).add(o.mst);
+    }
+  }
+  linkCache = { direct, fam };
+  return linkCache;
+}
+// 이 법령이 성북구 조례와 어떻게 이어지나: direct(조례가 이 법령을 인용) / family(같은 법률의 시행령·시행규칙을 인용) / null
+export function linkOf(name) {
+  const { direct, fam } = linkedLaws();
+  const d = direct.get(sq(name));
+  if (d) return { relation: 'direct', ords: d.size };
+  const f = fam.get(famKey(name));
+  if (f) return { relation: 'family', ords: f.size };
+  return null;
+}
+export const linkedCount = () => { const { direct } = linkedLaws(); return direct.size; };
+
+const ymd8 = (s) => String(s || '').replace(/\D/g, '').slice(0, 8);
+// 그날 법제처에 등록된 법령 변경 가운데 성북구 조례와 연결된 것만. 한 법령의 여러 판이 함께 나오면 가장 최근 공포 판 하나.
+export async function changesOn(ymd) {
+  const rows = await listChangesByDate(ymd);
+  const byLaw = new Map();
+  for (const r of rows) {
+    const id = String(r['법령ID'] || r['법령명한글']);
+    const key = `${ymd8(r['공포일자'])}${String(r['법령일련번호']).padStart(10, '0')}`;
+    const cur = byLaw.get(id);
+    if (!cur || key > cur.key) byLaw.set(id, { key, r });
+  }
+  const now = today();
+  const items = [];
+  for (const { r } of byLaw.values()) {
+    const name = r['법령명한글'];
+    const link = linkOf(name);
+    if (!link) continue;
+    items.push({
+      mst: String(r['법령일련번호']), name, kind: r['법령구분명'] || '', promulgationNo: r['공포번호'] || '',
+      promulgated: dotDate(r['공포일자']), enforced: dotDate(r['시행일자']), upcoming: ymd8(r['시행일자']) > now,
+      changeType: r['제개정구분명'] || '', relation: link.relation, ords: link.ords, link: lawLink(r['법령일련번호']),
+    });
+  }
+  items.sort((a, b) => (a.relation === b.relation ? b.ords - a.ords : a.relation === 'direct' ? -1 : 1));
+  return { ymd, date: dotDate(ymd), changed: byLaw.size, linked: items.length, items };
+}
+
+async function findVersion(mst, name) {
+  // 법령 이름을 알면(날짜별 변경 목록에서 온 경우) 그 법령의 판 목록에서 찾는다. 성북구 조례와 연결된 법령만 받는다.
+  if (name) {
+    if (!linkOf(name)) return null;
+    const list = await versionsOf(name);
+    const i = list.findIndex((v) => v.mst === String(mst));
+    return i >= 0 ? { v: list[i], prev: list[i + 1] || null, w: { name, field: fieldOf(name) } } : null;
+  }
   for (const w of WATCH) {
     const list = await versionsOf(w.name);
     const i = list.findIndex((v) => v.mst === String(mst));
@@ -82,12 +146,12 @@ const kindOf = (a, prevArt) => {
   if (/^제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*삭제/.test(a.text) || (a.text.length < 60 && /삭제/.test(a.text))) return '삭제';
   return '개정';
 };
-const familyOf = (name) => name.replace(/ 시행령$| 시행규칙$/, '');
+const familyOf = (name) => famKey(name);
 const cap = (t, k = 2500) => (t.length > k ? `${t.slice(0, k)}…` : t);
 
-export async function alertDetail(mst) {
-  const found = await findVersion(mst);
-  if (!found) return { error: '감시 법령의 판이 아닙니다.' };
+export async function alertDetail(mst, name = '') {
+  const found = await findVersion(mst, name);
+  if (!found) return { error: name ? '성북구 조례와 연결된 법령의 판이 아닙니다.' : '감시 법령의 판이 아닙니다.' };
   const { v, prev, w } = found;
   if (!prev) return { error: '비교할 앞 판이 없습니다.' };
   const [nw, old] = await Promise.all([getLaw(v.mst), getLaw(prev.mst)]);
@@ -108,7 +172,7 @@ export async function alertDetail(mst) {
   for (const o of idx.ordinances) {
     const after = o.promulgated >= v.promulgated; // 조례가 이번 개정 뒤에 공포(고쳐졌을 수 있음)
     for (const c of o.cites) {
-      if (c.law !== v.name) continue;
+      if (sq(c.law) !== sq(v.name)) continue; // 조례 표기와 법제처 이름의 띄어쓰기 차이는 같게 본다
       const moved = movedFrom.get(c.article);
       if (!changedSet.has(c.article) && !moved) continue;
       const before = oldBy.get(c.article);

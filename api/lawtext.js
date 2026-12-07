@@ -13,6 +13,12 @@ export default async function handler(req, res) {
     return want.length ? arts.filter((a) => want.includes(a.no)) : arts;
   };
   try {
+    if (q.changes) {
+      if (!/^\d{8}$/.test(q.changes)) return send(res, 400, { error: 'changes=YYYYMMDD' });
+      const { listChangesByDate } = await import('./_lawapi.js');
+      const rows = await listChangesByDate(q.changes);
+      return send(res, 200, { date: q.changes, count: rows.length, sample: rows.slice(0, Number(q.n) || 3), names: rows.map((r) => r['법령명한글']) });
+    }
     if (q.ordin) {
       if (!/^\d{1,9}$/.test(q.ordin)) return send(res, 400, { error: 'ordin?' });
       const o = await getOrdinance(q.ordin);

@@ -116,7 +116,10 @@ const state = {
   review: {}, // 최근 개정 × 조례 AI 검토 결과
   reviewing: new Set(),
   pick: {}, // 최근 개정 화면에서 고른 조례
-  home: { days: 180, field: '전체', onlyImpact: true },
+  home: { days: 7, q: '', onlyImpact: true },
+  changes: new Map(), // 판 번호 → 날짜별 변경 목록에서 온 개정(성북구 조례와 연결된 법령만)
+  days: {}, // 날짜(YYYYMMDD) → { changed, linked, error } 받아 둔 날짜
+  lawName: {}, // 판 번호 → 법령 이름(판정·AI 검토에 함께 보낸다)
 };
 const SEEN = 'seongbuk-inbox-seen';
 const loadSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN)) || []); } catch { return new Set(); } };
@@ -179,11 +182,11 @@ async function renderHome() {
     <p class="lede">법령 개정을 고르면 ① 무엇이 바뀌었는지 ② 어느 조례 조문이 영향을 받는지 ③ 어떻게 고치면 되는지(개정 초안)를 한 화면에서 봅니다.</p>
     <h3 class="sec-h">예시 사례 <span class="t3">처음이면 여기서 시작하세요</span></h3>
     <div class="case-grid" id="case-grid">${skeleton(4)}</div>
-    <h3 class="sec-h" id="recent">최근 법령 개정 <span class="t3">법제처에서 바로 확인</span></h3>
-    <p class="t2 tight">폐기물관리법 · 지방세기본법 · 지방세법과 각 시행령 · 시행규칙을 지켜봅니다.</p>
+    <h3 class="sec-h" id="recent">최근 법령 개정 <span class="t3">법제처에서 매일 확인</span></h3>
+    <p class="t2 tight">성북구 조례가 인용하는 법령 550여 개와 그 시행령 · 시행규칙이 바뀌면 여기에 나타납니다.</p>
     <div class="filters">
-      <div class="chips" role="group" aria-label="분야">${[['전체', '전체'], ['waste', '폐기물'], ['localtax-basic', '지방세기본법'], ['localtax', '지방세법']].map(([v, t]) => `<button class="chip" data-act="field" data-v="${v}" aria-pressed="${state.home.field === v}">${t}</button>`).join('')}</div>
-      <label class="inline">기간 <select id="h-days">${[[90, '최근 3개월'], [180, '최근 6개월'], [365, '최근 1년'], [730, '최근 2년']].map(([d, t]) => `<option value="${d}"${d === state.home.days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="inline">기간 <select id="h-days">${[[3, '최근 3일'], [7, '최근 7일'], [14, '최근 14일'], [30, '최근 30일']].map(([d, t]) => `<option value="${d}"${d === state.home.days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="inline">찾기 <input type="search" id="h-q" value="${esc(state.home.q)}" placeholder="법령 · 조례 이름" class="small-input"></label>
       <label class="check"><input type="checkbox" id="h-only"${state.home.onlyImpact ? ' checked' : ''}> 성북구 조례에 영향 있는 것만</label>
     </div>
     <p class="t3" id="recent-status" aria-live="polite"></p>
@@ -207,25 +210,39 @@ function caseCard(s) {
   </a>`;
 }
 
-/* ---------- 최근 개정 목록 ---------- */
+/* ---------- 최근 개정 목록: 날짜별 법령 변경 중 성북구 조례와 연결된 것 ---------- */
+const kstYmd = (ms = Date.now()) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+const dayList = (n) => Array.from({ length: n }, (_, i) => kstYmd(Date.now() - i * 86400e3)); // 오늘부터 거꾸로
+const ymdDot = (d) => `${d.slice(0, 4)}. ${Number(d.slice(4, 6))}. ${Number(d.slice(6, 8))}.`;
+
+// 날짜마다 따로 받는다(지난 날짜는 서버가 30일 동안 저장해 두어 두 번째부터 빠르다). 동시에 3일씩.
 async function loadRecent() {
-  const box = () => document.getElementById('recent-list');
-  try {
-    if (!state.alerts || state.alertsDays !== state.home.days) {
-      state.alerts = await api(`/api/alerts?days=${state.home.days}`, { signal: AbortSignal.timeout(60000) });
-      state.alertsDays = state.home.days;
+  const want = dayList(state.home.days).filter((d) => !state.days[d]);
+  drawRecent();
+  let i = 0;
+  const worker = async () => {
+    while (i < want.length) {
+      const d = want[i++];
+      state.days[d] = { loading: true };
+      try {
+        const r = await api(`/api/changes?date=${d}`, { signal: AbortSignal.timeout(90000) });
+        state.days[d] = { changed: r.changed || 0, linked: r.linked || 0, error: r.error || '' };
+        for (const it of r.items || []) if (!state.changes.has(it.mst)) state.changes.set(it.mst, { ...it, day: d });
+      } catch (e) { state.days[d] = { error: e.message }; }
+      if (!location.hash || here('#/')) drawRecent();
     }
-    if (!here('#/') && location.hash) return;
-    if (state.alerts.error) { box().innerHTML = `<div class="notice warn"><strong>법제처에서 개정을 확인하지 못했습니다.</strong>${esc(state.alerts.error)}</div>`; return; }
-    drawRecent();
-    fillDetails();
-  } catch (e) { if (box()) box().innerHTML = `<div class="notice danger"><strong>최근 개정을 불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
+  };
+  await Promise.all([worker(), worker(), worker()]);
 }
 const hasImpact = (d) => d && !d.error && (d.summary.warn || d.summary.check || d.summary.delegations);
 function recentVisible() {
-  return (state.alerts?.alerts || [])
-    .filter((a) => state.home.field === '전체' || a.field === state.home.field)
-    .filter((a) => !state.home.onlyImpact || !state.detail[a.mst] || hasImpact(state.detail[a.mst]));
+  const days = new Set(dayList(state.home.days));
+  const q = state.home.q.trim().replace(/\s+/g, '');
+  return [...state.changes.values()]
+    .filter((a) => days.has(a.day))
+    .filter((a) => !q || a.name.replace(/\s+/g, '').includes(q) || (state.detail[a.mst]?.impacts || []).some((x) => x.ordinance.name.replace(/\s+/g, '').includes(q)))
+    .filter((a) => !state.home.onlyImpact || !state.detail[a.mst] || hasImpact(state.detail[a.mst]))
+    .sort((a, b) => b.day.localeCompare(a.day) || (a.relation === b.relation ? b.ords - a.ords : a.relation === 'direct' ? -1 : 1));
 }
 // 개정 한 줄 결론(판정이 오면 채운다)
 function recentLine(d) {
@@ -238,43 +255,65 @@ function recentLine(d) {
   if (d.summary.delegations) return { kind: 'check', text: `법령이 조례에 맡긴 조문 ${d.summary.delegations}개가 바뀌었습니다. 새로 정할 사항이 있는지 확인하세요.` };
   return { kind: 'none', text: '바뀐 조문을 인용한 성북구 조례가 없습니다.' };
 }
+const lawHref = (a) => `#law/${encodeURIComponent(a.mst)}/${encodeURIComponent(a.name)}`;
 function recentCard(a, seen) {
   const d = state.detail[a.mst];
   const l = recentLine(d);
-  return `<a class="recent-card" href="#law/${esc(a.mst)}" data-mst="${esc(a.mst)}">
+  const rel = a.relation === 'direct' ? `관련 성북구 조례 ${a.ords}개` : `같은 법의 시행령 · 시행규칙을 인용한 조례 ${a.ords}개`;
+  return `<a class="recent-card" href="${lawHref(a)}" data-mst="${esc(a.mst)}">
     <div class="recent-top">${l.kind ? badge(l.kind) : '<span class="status s-wait">확인 중</span>'}${seen.has(a.mst) ? '' : '<span class="new-dot">새 개정</span>'}${a.upcoming ? tag('시행 예정') : ''}</div>
     <span class="recent-title">${esc(a.name)} <span class="t3">${esc(a.kind)} 제${esc(String(a.promulgationNo).replace(/^0+/, ''))}호 · ${esc(a.changeType)}</span></span>
     <span class="recent-line">${esc(l.text)}</span>
-    <span class="case-meta">공포 ${esc(a.promulgated)} · 시행 ${esc(a.enforced)}</span>
+    <span class="case-meta">공포 ${esc(a.promulgated)} · 시행 ${esc(a.enforced)} · ${esc(rel)}</span>
   </a>`;
 }
 function drawRecent() {
   const box = document.getElementById('recent-list');
   if (!box) return;
+  const days = dayList(state.home.days);
+  const got = days.filter((d) => state.days[d] && !state.days[d].loading);
+  const errs = got.filter((d) => state.days[d].error);
   const list = recentVisible();
   const seen = state.seenAtOpen || (state.seenAtOpen = loadSeen());
+  const inWindow = [...state.changes.values()].filter((a) => days.includes(a.day));
+  const judged = inWindow.filter((a) => state.detail[a.mst]).length;
   box.innerHTML = list.length ? `<div class="recent-list">${list.map((a) => recentCard(a, seen)).join('')}</div>`
-    : `<div class="notice"><strong>${state.home.onlyImpact ? '이 기간에 성북구 조례에 영향을 주는 개정이 없습니다.' : '이 기간에 개정이 없습니다.'}</strong>기간을 늘리거나 「영향 있는 것만」을 끄면 더 볼 수 있습니다.</div>`;
-  const all = (state.alerts?.alerts || []).filter((a) => state.home.field === '전체' || a.field === state.home.field);
-  const done = all.filter((a) => state.detail[a.mst]).length;
+    : got.length < days.length ? skeleton(4)
+      : `<div class="notice"><strong>${state.home.onlyImpact ? '이 기간에 성북구 조례에 영향을 주는 법령 개정이 없습니다.' : '이 기간에 성북구 조례와 연결된 법령 개정이 없습니다.'}</strong>기간을 늘리거나 「영향 있는 것만」을 끄면 더 볼 수 있습니다.</div>`;
   const st = document.getElementById('recent-status');
-  if (st) st.textContent = done < all.length ? `성북구 조례 영향을 확인하는 중 (${done}/${all.length})` : `${state.alerts.from} 이후 공포된 개정 ${all.length}건 중 ${list.length}건 표시`;
-  // 이번에 본 개정은 다음부터 「새 개정」에서 뺀다
-  const s2 = loadSeen(); all.forEach((a) => s2.add(a.mst)); saveSeen(s2);
+  const changed = got.reduce((n, d) => n + (state.days[d].changed || 0), 0);
+  if (st) st.textContent = [
+    got.length < days.length ? `날짜별 변경 목록 받는 중 (${got.length}/${days.length}일)` : `${ymdDot(days[days.length - 1])} 이후 법령 변경 ${changed}건 중 성북구 조례와 연결된 ${inWindow.length}건`,
+    inWindow.length ? `영향 판정 ${judged}/${inWindow.length}` : '',
+    errs.length ? `받지 못한 날 ${errs.length}일(${errs.map(ymdDot).join(', ')})` : '',
+  ].filter(Boolean).join(' · ');
+  const s2 = loadSeen(); list.forEach((a) => s2.add(a.mst)); saveSeen(s2);
+  watchCards();
 }
-async function fillDetails() {
-  const todo = (state.alerts?.alerts || []).filter((a) => (state.home.field === '전체' || a.field === state.home.field) && !state.detail[a.mst] && !state.loading.has(a.mst));
-  let i = 0;
-  const worker = async () => {
-    while (i < todo.length) {
-      const a = todo[i++];
-      state.loading.add(a.mst);
-      try { state.detail[a.mst] = await api(`/api/alert?mst=${encodeURIComponent(a.mst)}`, { signal: AbortSignal.timeout(90000) }); } catch (e) { state.detail[a.mst] = { error: e.message }; }
-      state.loading.delete(a.mst);
-      if (!location.hash || here('#/')) drawRecent();
-    }
-  };
-  await Promise.all([worker(), worker(), worker()]);
+// 판정은 화면에 보이는 카드부터 3개씩 차례로(카드가 많아도 한꺼번에 부르지 않는다)
+const detailQueue = [];
+let detailRunning = 0;
+let cardObserver = null;
+function watchCards() {
+  if (!('IntersectionObserver' in window)) { document.querySelectorAll('.recent-card').forEach((el) => queueDetail(el.dataset.mst)); return; }
+  if (!cardObserver) cardObserver = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) queueDetail(e.target.dataset.mst); }), { rootMargin: '300px' });
+  cardObserver.disconnect();
+  document.querySelectorAll('.recent-card').forEach((el) => { if (!state.detail[el.dataset.mst]) cardObserver.observe(el); });
+}
+function queueDetail(mst) {
+  if (!mst || state.detail[mst] || state.loading.has(mst) || detailQueue.includes(mst)) return;
+  detailQueue.push(mst); pumpDetails();
+}
+function pumpDetails() {
+  while (detailRunning < 3 && detailQueue.length) {
+    const mst = detailQueue.shift();
+    const a = state.changes.get(mst);
+    if (!a || state.detail[mst]) continue;
+    detailRunning++; state.loading.add(mst);
+    api(`/api/alert?mst=${encodeURIComponent(mst)}&name=${encodeURIComponent(a.name)}`, { signal: AbortSignal.timeout(90000) })
+      .then((r) => { state.detail[mst] = r; }, (e) => { state.detail[mst] = { error: e.message }; })
+      .finally(() => { detailRunning--; state.loading.delete(mst); if (!location.hash || here('#/')) drawRecent(); pumpDetails(); });
+  }
 }
 
 /* ========== 검토 화면: 예시 사례 ========== */
@@ -367,10 +406,12 @@ async function runLive(btn) {
 }
 
 /* ========== 검토 화면: 최근 개정(법제처 실시간) ========== */
-async function renderLaw(mst) {
+async function renderLaw(mst, name = '') {
+  if (name) state.lawName[mst] = name;
+  name = name || state.lawName[mst] || '';
   view.innerHTML = `${back}${skeleton(6)}`;
   let d;
-  try { d = state.detail[mst] || (state.detail[mst] = await api(`/api/alert?mst=${encodeURIComponent(mst)}`, { signal: AbortSignal.timeout(90000) })); } catch (e) { d = { error: e.message }; }
+  try { d = state.detail[mst] || (state.detail[mst] = await api(`/api/alert?mst=${encodeURIComponent(mst)}${name ? `&name=${encodeURIComponent(name)}` : ''}`, { signal: AbortSignal.timeout(90000) })); } catch (e) { d = { error: e.message }; }
   if (!here(`#law/${mst}`)) return;
   if (d.error) { delete state.detail[mst]; view.innerHTML = `${back}<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(d.error)}</div>`; return; }
   const l = recentLine(d);
@@ -429,7 +470,7 @@ async function runLawAI(mst, ord, refresh) {
   state.reviewing.add(key); if (refresh) delete state.review[key];
   const redraw = () => { if (here(`#law/${mst}`) && state.detail[mst]) drawLawAI(state.detail[mst]); };
   redraw();
-  try { state.review[key] = await post('/api/alert-review', { mst, ordinance: ord, refresh }); } catch (e) { state.review[key] = { error: e.message }; }
+  try { state.review[key] = await post('/api/alert-review', { mst, ordinance: ord, refresh, name: state.lawName[mst] || state.detail[mst]?.name || '' }); } catch (e) { state.review[key] = { error: e.message }; }
   state.reviewing.delete(key);
   redraw();
 }
@@ -522,7 +563,7 @@ async function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => (a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   let m;
   if ((m = h.match(/^#case\/([^/]+)(?:\/(.+))?/))) await renderCase(decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]));
-  else if ((m = h.match(/^#law\/(\d+)/))) await renderLaw(m[1]);
+  else if ((m = h.match(/^#law\/(\d+)(?:\/(.+))?/))) await renderLaw(m[1], m[2] ? decodeURIComponent(m[2]) : '');
   else if (h.startsWith('#board')) await renderBoard();
   else if (h.startsWith('#help')) renderHelp();
   else await renderHome();
@@ -540,7 +581,6 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
-  if (act === 'field') { state.home.field = b.dataset.v; document.querySelectorAll('[data-act="field"]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.v === state.home.field)); drawRecent(); fillDetails(); }
   if (act === 'case-ai') runCaseAI(b.dataset.scene, b.dataset.item, !!b.dataset.refresh);
   if (act === 'law-ai') runLawAI(b.dataset.mst, b.dataset.ord, !!b.dataset.refresh);
   if (act === 'pick-ord') { state.pick[b.dataset.mst] = b.dataset.ord; drawLawAI(state.detail[b.dataset.mst]); }
@@ -556,9 +596,12 @@ document.addEventListener('click', async (e) => {
   if (act === 'csv') exportCsv();
   if (act === 'export') exportBoard();
 });
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'h-q') { state.home.q = e.target.value; drawRecent(); }
+});
 document.addEventListener('change', async (e) => {
   const t = e.target;
-  if (t.id === 'h-days') { state.home.days = Number(t.value); document.getElementById('recent-list').innerHTML = skeleton(4); loadRecent(); return; }
+  if (t.id === 'h-days') { state.home.days = Number(t.value); loadRecent(); return; }
   if (t.id === 'h-only') { state.home.onlyImpact = t.checked; drawRecent(); return; }
   if (t.id === 'import-file') {
     try {
