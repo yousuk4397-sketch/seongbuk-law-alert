@@ -322,25 +322,30 @@ function drawGradeChips() {
   const all = Object.values(n).reduce((x, y) => x + y, 0);
   const chip = (v, label, count, cls = '') => `<button class="chip ${cls}" data-act="grade" data-v="${v}" aria-pressed="${state.home.grade === v}">${label} <b>${count}</b></button>`;
   el.innerHTML = [
-    chip('important', '중요한 것(개정 필요·검토)', n.must + n.review + n.wait),
+    chip('important', '중요한 것(개정 필요·검토)', n.must + n.review),
     chip('must', '개정 필요', n.must, 'c-must'), chip('review', '개정 검토', n.review, 'c-review'),
     chip('minor', '단순 변경', n.minor), chip('none', '영향 없음', n.none), chip('all', '전체', all),
-  ].join('') + (n.wait ? `<span class="t3">판정 중 ${n.wait}건</span>` : '');
+  ].join('') + (n.wait ? `<span class="t3">판정 중 ${n.wait}건 · 끝나는 대로 숫자가 바뀝니다</span>` : '');
 }
 
-// 판정은 화면에 보이는 카드부터 3개씩 차례로(카드가 많아도 한꺼번에 부르지 않는다)
+// 판정은 화면에 보이는 카드부터, 나머지는 뒤이어 3개씩 차례로(한꺼번에 부르지 않는다).
+// 중요도 칩 숫자가 맞으려면 기간 안의 모든 법령이 판정돼야 하므로 보이지 않는 것도 뒤에 줄 세운다.
 const detailQueue = [];
 let detailRunning = 0;
 let cardObserver = null;
 function watchCards() {
   if (!('IntersectionObserver' in window)) { document.querySelectorAll('.recent-card').forEach((el) => queueDetail(el.dataset.mst)); return; }
-  if (!cardObserver) cardObserver = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) queueDetail(e.target.dataset.mst); }), { rootMargin: '300px' });
+  if (!cardObserver) cardObserver = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) queueDetail(e.target.dataset.mst, true); }), { rootMargin: '300px' });
   cardObserver.disconnect();
   document.querySelectorAll('.recent-card').forEach((el) => { if (!state.detail[el.dataset.mst]) cardObserver.observe(el); });
+  for (const a of recentInWindow()) queueDetail(a.mst);
 }
-function queueDetail(mst) {
-  if (!mst || state.detail[mst] || state.loading.has(mst) || detailQueue.includes(mst)) return;
-  detailQueue.push(mst); pumpDetails();
+function queueDetail(mst, front = false) {
+  if (!mst || state.detail[mst] || state.loading.has(mst)) return;
+  const i = detailQueue.indexOf(mst);
+  if (i >= 0) { if (!front) return; detailQueue.splice(i, 1); }
+  if (front) detailQueue.unshift(mst); else detailQueue.push(mst);
+  pumpDetails();
 }
 function pumpDetails() {
   while (detailRunning < 3 && detailQueue.length) {
