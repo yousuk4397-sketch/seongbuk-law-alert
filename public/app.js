@@ -168,7 +168,7 @@ function aiResultHtml(r, key, again) {
     <h4 class="sub">개정 초안 ${(a.drafts || []).length}안 <span class="t3">참고용 · 최종 결정은 담당자</span></h4>
     ${drafts}
     ${(a.cautions || []).length ? `<details class="more"><summary>담당자가 확인할 점 (${a.cautions.length})</summary><ul class="plain">${a.cautions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
-    <div class="row-end">${r.saved ? `<span class="t3">${r.saved.fromSaved ? '저장된 답' : '새로 받은 답'} · ${esc(fmtAt(r.saved.at))}</span>` : ''}${again}</div>`;
+    <div class="row-end">${r.saved ? `<span class="t3">${r.saved.storage === 'bundled' ? '시연용으로 미리 받아 둔 답' : r.saved.fromSaved ? '저장된 답' : '새로 받은 답'} · ${esc(fmtAt(r.saved.at))}</span>` : ''}${again}</div>`;
 }
 const waitHtml = (text) => `<div class="notice"><strong>AI가 검토하는 중입니다 (보통 30~60초)</strong>${esc(text)}${skeleton(3)}</div>`;
 
