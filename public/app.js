@@ -506,7 +506,7 @@ async function renderLaw(mst, name = '', demoId = '') {
   const rows = d.impacts.length ? tableOf(d.impacts.slice(0, SHOW)) + (d.impacts.length > SHOW ? `<details class="more"><summary>나머지 ${d.impacts.length - SHOW}곳 더 보기</summary>${tableOf(d.impacts.slice(SHOW))}</details>` : '') : '';
   const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
-  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*/, '').replace(/\s+/g, ' ').trim();
+  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s+/g, ' ').trim();
   const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
   const reason = first.length > 220 ? `${first.slice(0, 220)}…` : first;
   view.innerHTML = `${back}
