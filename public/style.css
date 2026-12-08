@@ -248,3 +248,13 @@ details.draft > summary h4 { margin: 0; flex: 1; }
 details.draft > summary::after { content: "펼치기 ▾"; font-size: 13px; font-weight: 600; color: var(--primary-60); white-space: nowrap; }
 details.draft[open] > summary::after { content: "접기 ▴"; }
 details.draft[open] > summary { margin-bottom: 8px; }
+
+/* 현황판 진행 상태 */
+.row-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.prog { display: inline-block; font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.prog.p0 { color: var(--fg-3); border-color: var(--gray-30); background: #fff; }
+.prog.p1 { color: var(--primary-60); border-color: var(--primary-50); background: var(--primary-10); }
+.prog.p2 { color: var(--warning); border-color: var(--warning); background: #FFF6E9; }
+.prog.p3 { color: var(--success); border-color: var(--success); background: #EAF6EF; }
+.prog-sum { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px; border: 1px solid var(--gray-20); border-radius: var(--r-l); background: var(--gray-10); margin: 0 0 12px; }
+.prog-sum b { font-size: 15px; }
