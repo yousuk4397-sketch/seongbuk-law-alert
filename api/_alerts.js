@@ -186,8 +186,8 @@ async function figureConflicts(v, changed, oldBy, ordinances, impacts) {
           status: discretionary ? '인용하지 않은 조문에 개정 전 기준' : '법과 다른 기준이 조례에 남음',
           level: 'warn', shift: true,
           suggestion: `${shiftText({ old, new: s.now }).replace(/ 조례 반영 검토$/, '')} ${discretionary ? '법이 「할 수 있다」로 정한 기준이므로 반영할지 검토' : '법이 정한 기준과 달라 정비 검토'}`,
-          before: { label: `개정 전 ${s.article} 제${s.para}항`, text: short(s.before, 220) },
-          after: { label: `개정 후 ${s.article} 제${s.para}항`, text: short(s.after, 220) },
+          before: { label: `개정 전 ${s.article} 제${s.para}항`, text: short(s.before, 700) },
+          after: { label: `개정 후 ${s.article} 제${s.para}항`, text: short(s.after, 700) },
         };
         out.push({
           ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
@@ -259,9 +259,9 @@ export async function alertDetail(mst, name = '', demo = null) {
               : j.level === 'warn' ? `인용한 제${c.para}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토` : `제${c.para}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인`,
           };
         }
-        r.before = { label: `개정 전 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(bp[c.para], c.ho), 220) || '(없음)' };
-        r.after = { label: `개정 후 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(ap[c.para], c.ho), 220) || '(없음)' };
-        if (r.movedTo) r.moved = { label: `개정 후 ${c.article} 제${r.movedTo}항`, text: short(ap[r.movedTo]) };
+        r.before = { label: `개정 전 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(bp[c.para], c.ho), 700) || '(없음)' };
+        r.after = { label: `개정 후 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(ap[c.para], c.ho), 700) || '(없음)' };
+        if (r.movedTo) r.moved = { label: `개정 후 ${c.article} 제${r.movedTo}항`, text: short(ap[r.movedTo], 700) };
       } else {
         if (!nowArt || /삭제/.test(nowArt.text.slice(0, 40)) && nowArt.text.length < 60) {
           r = { status: '인용한 조가 삭제됨', level: 'warn', suggestion: `인용한 「${c.article}」이 삭제되었습니다. 근거 조문을 다시 찾아 정비 검토` };
@@ -274,8 +274,8 @@ export async function alertDetail(mst, name = '', demo = null) {
               ? { same, status: '인용한 조 문구 일부 바뀜', level: 'check', suggestion: `인용한 「${c.article}」의 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` }
               : { status: '인용한 조 내용 크게 바뀜', level: 'warn', suggestion: `인용한 「${c.article}」의 내용이 크게 바뀌었습니다. 조례 문맥과 맞는지 검토` };
         }
-        r.before = { label: `개정 전 ${c.article}`, text: short(before?.text, 220) || '(없음)' };
-        r.after = { label: `개정 후 ${moved || c.article}`, text: short(nowArt?.text, 220) || '(없음)' };
+        r.before = { label: `개정 전 ${c.article}`, text: short(before?.text, 700) || '(없음)' };
+        r.after = { label: `개정 후 ${moved || c.article}`, text: short(nowArt?.text, 700) || '(없음)' };
       }
       impacts.push({
         ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
