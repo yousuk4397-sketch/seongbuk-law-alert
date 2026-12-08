@@ -623,7 +623,7 @@ async function renderBoard() {
     <div class="notice warn"><strong>이 브라우저에만 저장됩니다</strong>다른 담당자와 나누려면 「파일로 내보내기」로 전달하고, 받는 쪽은 「파일 불러오기」를 쓰세요.</div>
     ${boardItems().map((i) => { const b = entry(board, i.id); const id = esc(i.id); return `<div class="card board-card">
       <div class="item-head"><h3><a href="${esc(i.href)}">${esc(i.lawName)}</a></h3><span class="row-chips">${badge(i.grade || 'review')}<span id="prog-${id}">${progChip(b.status)}</span></span></div>
-      <p class="t3">${i.demo ? `${tag('시연 사례')} ` : ''}${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc(i.addedAt)} 담음` : ''}</p>
+      <p class="t3">${i.demo ? `${tag('시연 사례')} ` : ''}${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc((String(i.addedAt).match(/^\d{4}\. \d{1,2}\. \d{1,2}\./) || [i.addedAt])[0])} 담음` : ''}</p>
       <div class="grid-form">
         ${f(id, 'status', '진행 상태', `<select id="status-${id}" data-board="${id}" data-field="status">${STATUSES.map((s) => `<option${s === b.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`)}
         ${f(id, 'owner', '담당자', inp(i.id, b, 'owner', 'text', '이름 또는 부서'))}

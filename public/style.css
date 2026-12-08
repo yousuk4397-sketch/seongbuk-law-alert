@@ -194,7 +194,7 @@ ul.src li { font-size: 14px; margin: 2px 0; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 24px; }
 .actions.tight { margin-top: 10px; }
 @media (max-width: 640px) { .actions .btn:not(.small) { width: 100%; } }
-.file-btn { cursor: pointer; }
+.file-btn { cursor: pointer; min-height: 52px; } /* 옆의 내보내기 버튼(52px)과 높이 맞춤 */
 label { font-weight: 700; font-size: 15px; display: block; margin-bottom: 4px; }
 select, textarea { font: inherit; font-size: 15px; width: 100%; border: 1px solid var(--gray-30); border-radius: var(--r-s); padding: 10px 12px; background: #fff; color: var(--fg-1); }
 select { height: 48px; }
@@ -272,3 +272,5 @@ details.draft[open] > summary { margin-bottom: 8px; }
 /* 사용 방법의 중요도 설명도 한 줄이 너무 길지 않게 */
 .legend-list { max-width: 52em; }
 .legend-list li { line-height: 1.7; margin-bottom: 6px; }
+/* 최근 개정 목록: 「… 이후 법령 변경 N건 …」 안내 줄과 첫 카드 사이 띄우기 */
+#recent-status { margin: 4px 0 14px; }

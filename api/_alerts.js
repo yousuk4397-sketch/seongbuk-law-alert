@@ -149,6 +149,20 @@ const kindOf = (a, prevArt) => {
 };
 const familyOf = (name) => famKey(name);
 const cap = (t, k = 2500) => clip(t, k);
+// 조문을 문장으로 나눈다. 「(…을 말한다. 이하 같다)」처럼 괄호 안의 마침표에서는 나누지 않는다.
+export function sentences(text) {
+  const out = []; let buf = '';
+  for (const part of String(text || '').split(/(\n|(?<=[다지]\.)\s)/)) {
+    if (part === '\n' && !/\([^)]*$/.test(buf)) { if (buf.trim()) out.push(buf.trim()); buf = ''; continue; }
+    buf += part;
+    if (/(?<=[다지]\.)$/.test(buf) || /^\s$/.test(part)) {
+      const open = (buf.match(/\(/g) || []).length, close = (buf.match(/\)/g) || []).length;
+      if (open <= close && /[다지]\.\s?$/.test(buf)) { out.push(buf.trim()); buf = ''; }
+    }
+  }
+  if (buf.trim()) out.push(buf.trim());
+  return out;
+}
 
 // demo: 시연 사례(_demos.js). 그 조례를 고치기 전 판으로 바꿔 끼우고, 그 조례만 본다.
 const DELEG = /조례로\s*(?:달리\s*)?정하/;
@@ -295,7 +309,7 @@ export async function alertDetail(mst, name = '', demo = null) {
   const delegations = changed
     .filter((c) => c.kind !== '삭제' && /조례로\s*(?:달리\s*)?정/.test(c.a.text))
     .map((c) => {
-      const sentence = (c.a.text.split(/\n|(?<=[다지]\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
+      const sentence = (sentences(c.a.text).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
       // 새로 맡긴 조문이거나 내용이 꽤 바뀌었으면 개정 검토, 표현만 조금 바뀌었으면 단순 변경
       const grade = c.kind === '신설' || similarity(c.p?.text || '', c.a.text) < 0.95 ? 'review' : 'minor';
       return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 600), grade };
