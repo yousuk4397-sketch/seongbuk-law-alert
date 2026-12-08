@@ -268,3 +268,7 @@ details.draft[open] > summary { margin-bottom: 8px; }
 .prog.p3 { color: var(--success); border-color: var(--success); background: #EAF6EF; }
 .prog-sum { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px; border: 1px solid var(--gray-20); border-radius: var(--r-l); background: var(--gray-10); margin: 0 0 12px; }
 .prog-sum b { font-size: 15px; }
+
+/* 사용 방법의 중요도 설명도 한 줄이 너무 길지 않게 */
+.legend-list { max-width: 52em; }
+.legend-list li { line-height: 1.7; margin-bottom: 6px; }
