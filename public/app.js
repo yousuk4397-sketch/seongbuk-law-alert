@@ -112,7 +112,7 @@ function draftHtml(r, d) {
 
 /* ---------- 상태 ---------- */
 const state = {
-  scenes: null, // 예전 예시 사례(/api/cases?all=1) — 현황판에서만 씀
+  scenes: null, // 예전 예시 사례(/api/cases?all=1) — 주소로 들어올 때만 씀
   demos: null, // 시연 사례(/api/alert?demos=1)
   compare: {}, // 예시 사례 신구 비교 결과
   analysis: {}, // 예시 사례 AI 검토 결과
@@ -549,7 +549,10 @@ function drawLawAI(d) {
   else if (!r && light) body = `<p class="t2"><b>초안이 필요 없어 보입니다.</b> 이 조례가 인용한 조문은 문구만 바뀌었거나 그대로여서, 조례를 고칠 일은 없을 것으로 판정했습니다.</p><button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-demo="${esc(d.demoId || '')}" data-ord="${esc(pick)}">그래도 AI로 확인하기</button>`;
   else if (!r) body = `<p class="t2">조례를 고르고 버튼을 누르면 AI가 고칠 조문과 개정 초안(신구조문대비표)을 만듭니다. 서버의 판정 결과를 함께 넘기고, AI 초안은 서버가 다시 검사합니다.</p><button class="btn primary" data-act="law-ai" data-mst="${esc(d.mst)}" data-demo="${esc(d.demoId || '')}" data-ord="${esc(pick)}">AI로 조문 대조 · 초안 만들기</button>`;
   else body = aiResultHtml(r, `law:${key}`, again);
-  box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}`;
+  // 현황판: 시연 사례는 늘 들어 있고, 그 밖의 개정 × 조례는 담기 버튼으로 추가한다
+  const bid = d.demoId ? `demo:${d.demoId}` : `${d.mst}|${pick}`;
+  const boardBtn = onBoard(bid) ? '<a class="btn small" href="#board">현황판에서 진행 상황 보기</a>' : `<button class="btn small" data-act="board-add" data-key="${esc(d.key)}" data-ord="${esc(pick)}" data-id="${esc(bid)}">현황판에 담기</button>`;
+  box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}<p class="actions">${boardBtn}</p>`;
   const tech = document.getElementById('ai-tech');
   if (tech) tech.innerHTML = r ? `${attemptsHtml(r)}${sourcesHtml(r.sources, 'AI에게 넘긴 조문')}` : '';
 }
@@ -574,22 +577,29 @@ const loadBoard = () => { try { return JSON.parse(localStorage.getItem(STORE)) |
 const saveBoard = (b) => { try { localStorage.setItem(STORE, JSON.stringify(b)); } catch { toast('이 브라우저에 저장하지 못했습니다.', 'danger'); } };
 const entry = (board, id) => ({ ...blank(), ...(board[id] || {}) });
 const fmtNow = () => new Date().toLocaleString('ko-KR', { hour12: false });
-const boardItems = () => (state.scenes || []).flatMap((s) => s.items.map((i) => ({ ...i, scene: s.baseDate, caseTitle: s.card?.title || s.name })));
+// 현황판 항목: 시연 사례(늘 있음) + 최근 개정 화면에서 「현황판에 담기」로 담은 것(이 브라우저에 저장)
+const ITEMS = 'seongbuk-board-items';
+const loadItems = () => { try { return JSON.parse(localStorage.getItem(ITEMS)) || []; } catch { return []; } };
+const saveItems = (list) => { try { localStorage.setItem(ITEMS, JSON.stringify(list)); } catch { toast('이 브라우저에 저장하지 못했습니다.', 'danger'); } };
+const demoItem = (d) => ({ id: `demo:${d.id}`, href: `#demo/${d.id}`, lawName: d.lawName, ordinance: d.ord, grade: d.grade, title: d.title, demo: true });
+const boardItems = () => [...(state.demos || []).map(demoItem), ...loadItems()];
+const onBoard = (id) => boardItems().some((i) => i.id === id);
 const histHtml = (b) => (b.history.length ? b.history.slice().reverse().map((h) => `<li>${esc(h.at)} · ${esc(h.text)}</li>`).join('') : '<li class="muted">아직 변경 이력이 없습니다.</li>');
 
 async function renderBoard() {
   view.innerHTML = `<h2>현황판</h2>${skeleton(4)}`;
-  try { await loadScenes(); } catch (e) { view.innerHTML = `<h2>현황판</h2><div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(e.message)}</div>`; return; }
+  try { await loadDemos(); } catch (e) { view.innerHTML = `<h2>현황판</h2><div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(e.message)}</div>`; return; }
   const board = loadBoard();
   const f = (id, name, label, input) => `<div class="field"><label for="${name}-${id}">${label}</label>${input}</div>`;
   const inp = (id, b, name, type = 'text', ph = '') => `<input id="${name}-${id}" type="${type}" value="${esc(b[name])}" placeholder="${ph}" data-board="${esc(id)}" data-field="${name}">`;
   view.innerHTML = `
     <h2>현황판</h2>
     <p class="lede">검토 항목마다 진행 상태 · 담당자 · 기한을 적어 둡니다.</p>
+    <p class="t2">시연 사례 3건은 늘 들어 있습니다. 다른 개정은 검토 화면 ③ 아래 「현황판에 담기」를 누르면 여기에 추가됩니다.</p>
     <div class="notice warn"><strong>이 브라우저에만 저장됩니다</strong>다른 담당자와 나누려면 「파일로 내보내기」로 전달하고, 받는 쪽은 「파일 불러오기」를 쓰세요.</div>
     ${boardItems().map((i) => { const b = entry(board, i.id); const id = esc(i.id); return `<div class="card board-card">
-      <div class="item-head"><h3><a href="#case/${esc(i.scene)}/${id}">${esc(i.lawName)} ${esc(i.article)}</a></h3>${badge(verdictKind(i.verdictBadge), isDiscretion(i.verdictBadge) ? '재량' : '')}</div>
-      <p class="t3">${esc(i.caseTitle)} · ${esc(i.ordinance)}</p>
+      <div class="item-head"><h3><a href="${esc(i.href)}">${esc(i.lawName)}</a></h3>${badge(i.grade || 'review')}</div>
+      <p class="t3">${i.demo ? `${tag('시연 사례')} ` : ''}${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc(i.addedAt)} 담음` : ''}</p>
       <div class="grid-form">
         ${f(id, 'status', '진행 상태', `<select id="status-${id}" data-board="${id}" data-field="status">${STATUSES.map((s) => `<option${s === b.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`)}
         ${f(id, 'owner', '담당자', inp(i.id, b, 'owner', 'text', '이름 또는 부서'))}
@@ -598,6 +608,7 @@ async function renderBoard() {
       </div>
       ${f(id, 'memo', '메모', `<textarea id="memo-${id}" data-board="${id}" data-field="memo" placeholder="협의 내용, 확인할 사항">${esc(b.memo)}</textarea>`)}
       <details class="more slim"><summary>변경 이력 (<span id="hc-${id}">${b.history.length}</span>건)</summary><ul class="plain" id="hist-${id}">${histHtml(b)}</ul></details>
+      ${i.demo ? '' : `<p class="actions tight"><button class="btn small" data-act="unboard" data-id="${id}">현황판에서 빼기</button></p>`}
     </div>`; }).join('')}
     <div class="actions">
       <button class="btn" data-act="csv">표(CSV)로 내보내기</button>
@@ -606,15 +617,15 @@ async function renderBoard() {
     </div>`;
 }
 function exportBoard() {
-  const blob = new Blob([JSON.stringify({ version: 2, savedAt: fmtNow(), board: loadBoard() }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ version: 3, savedAt: fmtNow(), board: loadBoard(), items: loadItems() }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '현황판_내보내기.json';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function exportCsv() {
   const board = loadBoard();
   const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows = [['사례', '법령', '조문', '연결 조례', '법령 시행일', '진행 상태', '담당자', '기한', '협의 부서', '메모'],
-    ...boardItems().map((i) => { const b = entry(board, i.id); return [i.caseTitle, i.lawName, i.article, i.ordinance, i.enforced, b.status, b.owner, b.due, b.dept, b.memo]; })];
+  const rows = [['법령', '연결 조례', '중요도', '내용', '진행 상태', '담당자', '기한', '협의 부서', '메모'],
+    ...boardItems().map((i) => { const b = entry(board, i.id); return [i.lawName, i.ordinance, STATUS[i.grade]?.[0] || '', i.title || '', b.status, b.owner, b.due, b.dept, b.memo]; })];
   const blob = new Blob(['﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '현황판.csv';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -629,7 +640,7 @@ function renderHelp() {
       <li><span class="step-n" aria-hidden="true">1</span><div><b>검토 목록에서 개정을 고릅니다.</b><br>처음이면 「시연 사례」, 실제로 쓸 때는 「최근 법령 개정」(법제처에서 바로 확인)을 고릅니다.</div></li>
       <li><span class="step-n" aria-hidden="true">2</span><div><b>검토 화면을 위에서 아래로 읽습니다.</b><br>① 무엇이 바뀌었나 → ② 어느 조례 조문이 영향받나 → ③ 어떻게 고치나</div></li>
       <li><span class="step-n" aria-hidden="true">3</span><div><b>「AI로 조문 대조 · 초안 만들기」를 누릅니다.</b><br>30~60초 뒤 고칠 조문과 개정 초안이 나옵니다. 신구조문대비표를 복사해 한글 문서에 붙여 넣거나 Word로 내려받습니다.</div></li>
-      <li><span class="step-n" aria-hidden="true">4</span><div><b>현황판에 진행 상황을 적습니다.</b><br>진행 상태 · 담당자 · 기한 · 메모</div></li>
+      <li><span class="step-n" aria-hidden="true">4</span><div><b>「현황판에 담기」를 누르고 현황판에 진행 상황을 적습니다.</b><br>진행 상태 · 담당자 · 기한 · 메모</div></li>
     </ol>
     <h3 class="sec-h">중요도 표시</h3>
     <ul class="plain legend-list">
@@ -691,6 +702,14 @@ document.addEventListener('click', async (e) => {
     else { const { html, text } = compareTable(d); const ok = await copyRich(html, text); toast(ok ? '복사했습니다. 한글 문서에 붙여 넣으세요' : '복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.', ok ? 'ok' : 'danger'); }
   }
   if (act === 'csv') exportCsv();
+  if (act === 'board-add') {
+    const d = state.detail[b.dataset.key]; const t = (d?.targets || []).find((x) => x.mst === b.dataset.ord);
+    if (d && t && !onBoard(b.dataset.id)) {
+      saveItems([...loadItems(), { id: b.dataset.id, href: d.where || `#law/${d.mst}`, lawName: `${d.name} ${d.kind} 제${String(d.promulgationNo).replace(/^0+/, '')}호`, ordinance: t.name, grade: t.grade, title: `시행 ${d.enforced}`, addedAt: fmtNow() }]);
+      toast('현황판에 담았습니다.'); drawLawAI(d);
+    }
+  }
+  if (act === 'unboard') { saveItems(loadItems().filter((i) => i.id !== b.dataset.id)); renderBoard(); toast('현황판에서 뺐습니다.'); }
   if (act === 'export') exportBoard();
 });
 document.addEventListener('input', (e) => {
@@ -703,7 +722,7 @@ document.addEventListener('change', async (e) => {
     try {
       const j = JSON.parse(await t.files[0].text());
       if (!j.board || typeof j.board !== 'object') throw new Error('형식이 맞지 않습니다');
-      saveBoard(j.board); renderBoard(); toast('불러왔습니다.');
+      saveBoard(j.board); if (Array.isArray(j.items)) saveItems(j.items); renderBoard(); toast('불러왔습니다.');
     } catch (err) { toast(`불러오지 못했습니다: ${err.message}`, 'danger'); }
     return;
   }
