@@ -77,20 +77,22 @@ export function hoText(paraText, ho) {
 
 // 금액·기간·비율 기준이 바뀌었는데 조례에는 개정 전 숫자가 그대로 적혀 있는지
 // 예) 법 제115조제1항제3호 단서 「10만원 이하」 → 「20만원 이하」, 조례 제8조 「10만원 이하」
-const AMOUNT = /\d[\d,]*(?:\.\d+)?\s*(?:억\s*\d*\s*천?만원|천만원|백만원|만원|억원|천원|원|개월|일|년|퍼센트|%)|\d+분의\s*\d+/g;
-const amounts = (t) => [...new Set((String(t || '').match(AMOUNT) || []).map((x) => x.replace(/[\s,]/g, '')))];
+// 나이 기준(「19세 이상」)도 기준 숫자로 본다
+const AMOUNT = /\d+\s*세\s*(?:이상|이하|미만|초과)|\d[\d,]*(?:\.\d+)?\s*(?:억\s*\d*\s*천?만원|천만원|백만원|만원|억원|천원|원|개월|일|년|퍼센트|%)|\d+분의\s*\d+/g;
+export const amounts = (t) => [...new Set((String(t || '').match(AMOUNT) || []).map((x) => x.replace(/[\s,]/g, '')))];
 export function amountShift(beforeText, afterText, ordinanceText) {
   const b = amounts(beforeText), a = amounts(afterText), o = new Set(amounts(ordinanceText));
   const gone = b.filter((x) => !a.includes(x) && o.has(x));
   if (!gone.length) return null;
   return { old: gone, new: a.filter((x) => !b.includes(x)) };
 }
-export const shiftText = (s) => `조례에 적힌 「${s.old.join('」, 「')}」은 개정 전 기준입니다.${s.new.length ? ` 개정 후 기준은 「${s.new.join('」, 「')}」입니다.` : ''} 조례 반영 검토`;
+const pretty = (x) => x.replace(/세(이상|이하|미만|초과)$/, '세 $1');
+export const shiftText = (s) => `조례에 적힌 「${s.old.map(pretty).join('」, 「')}」은 개정 전 기준입니다.${s.new.length ? ` 개정 후 기준은 「${s.new.map(pretty).join('」, 「')}」입니다.` : ''} 조례 반영 검토`;
 
 // 중요도 네 단계: must(개정 필요: 인용이 명백히 틀어짐) / review(개정 검토: 해석 필요) / minor(단순 변경: 문구만 조금) / none(영향 없음)
 export const GRADE_RANK = { must: 0, review: 1, minor: 2, none: 3 };
 export function gradeOf({ status = '', level = '', same, movedTo, shift } = {}) {
-  if (movedTo || /번호 이동|항 없어짐|삭제됨|옛 항 번호/.test(status)) return 'must';
+  if (movedTo || /번호 이동|항 없어짐|삭제됨|옛 항 번호|조례 위임 없어짐|법과 다른 기준/.test(status)) return 'must';
   if (shift || /금액|항 내용 바뀜|크게 바뀜|개정 뒤 공포 · 인용한 항 확인/.test(status)) return 'review';
   if (/일부 바뀜/.test(status)) return typeof same === 'number' && same < 0.85 ? 'review' : 'minor';
   if (/개정 뒤 조례가 고쳐짐/.test(status)) return 'minor';

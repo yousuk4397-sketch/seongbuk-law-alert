@@ -1,18 +1,26 @@
 // 알림함의 개정 → 성북구 조례 AI 검토: 사례를 미리 만들어 두지 않아도, 법제처에서 개정 전후 조문과 현행 조례를 바로 받아
 // 사례 화면과 같은 지시문·서버 검사로 조문 대조와 개정 초안을 만든다.
+import fs from 'node:fs';
+import path from 'node:path';
 import { askAI } from './_ai.js';
 import { SYSTEM, VERDICTS, shapeProblem, cleanDrafts } from './_review.js';
 import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { alertDetail } from './_alerts.js';
-import { currentIndex } from './_ordindex.js';
+import { currentIndex, indexOne } from './_ordindex.js';
+import { GRADE_RANK } from './_citecheck.js';
+
+const GRADE_LABEL = { must: '개정 필요', review: '개정 검토', minor: '단순 변경', none: '영향 없음' };
 import { getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { loadAnswer, saveAnswer, storageKind } from './_store.js';
 
 // 알림 검토는 법제처 조회 시간이 더 들어, AI 시간 합계를 75초로 둔다(vercel.json maxDuration 90초)
 const SLOTS = { Claude: 50000, Groq: 15000, Gemini: 10000 };
+// 시연 사례는 한 조례에 고칠 곳이 여러 곳이라 Claude 답이 길다 → Claude 에 시간을 더 준다(Groq·Gemini 는 보통 5초 안에 답한다)
+const DEMO_SLOTS = { Claude: 70000, Groq: 7000, Gemini: 7000 };
 const MAX_LAW_ARTS = 5; // AI에게 넘길 법령 조문 수(많으면 시간 안에 답하지 못한다)
 const MAX_ORD_ARTS = 6;
 const CUT = 1800;
+const BUDGET = 4500; // [검색된 조문] 글자 수 합계 상한(넘으면 조문마다 줄인다. Groq 무료 한도·Claude 시간 안에 들도록)
 
 export const WRITING_RULES = [
   '[조례 조문 목록]에 있는 번호는 이미 쓰인 번호입니다. 이 번호로 조문을 신설하지 않습니다. 신설하면 목록에 없는 번호를 씁니다.',
@@ -32,7 +40,7 @@ const head = (no, title) => `${no}${title ? `(${title})` : ''}`;
 function pickLawArticles(detail, impacts, entry) {
   const want = [];
   const add = (no) => { if (no && !want.includes(no)) want.push(no); };
-  for (const x of impacts) add(String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
+  for (const x of [...impacts].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade])) add(String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
   const changed = new Set(detail.changed.map((c) => c.article));
   const citedHere = new Set(entry.cites.filter((c) => sq(c.law) === sq(detail.name)).map((c) => c.article));
   for (const no of citedHere) if (changed.has(no)) add(no); // 이 조례가 인용한 조문 중 바뀐 것
@@ -41,20 +49,29 @@ function pickLawArticles(detail, impacts, entry) {
   return want.slice(0, MAX_LAW_ARTS);
 }
 
-export async function reviewAlert(mst, ordMst, { refresh = false, name = '' } = {}) {
-  const saveKey = `alert/${mst}/${ordMst}/v3`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
+export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
+  const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
   if (!refresh) {
+    // 시연 사례: 미리 받아 둔 답(docs/서비스데이터/시연답변/<id>.json)이 있으면 바로 보여 준다. 「다시 검토」는 새로 묻는다.
+    if (demo) {
+      try {
+        const b = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'docs', '서비스데이터', '시연답변', `${demo.id}.json`), 'utf8'));
+        return { ...b.response, saved: { at: b.savedAt, storage: 'bundled', fromSaved: true } };
+      } catch { /* 없으면 새로 묻는다 */ }
+    }
     const kept = await loadAnswer(saveKey);
     if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
   }
 
-  const detail = await alertDetail(mst, name);
+  const detail = await alertDetail(mst, name, demo);
   if (detail.error) return { error: detail.error };
-  const idx = await currentIndex(12);
-  const entry = idx.ordinances.find((o) => o.mst === String(ordMst));
+  // 시연 사례는 고치기 전 판의 조례를 본다
+  const entry = demo ? await indexOne({ mst: demo.ordMst, name: demo.ord }) : (await currentIndex(12)).ordinances.find((o) => o.mst === String(ordMst));
   if (!entry) return { error: '감시 법령을 인용하는 성북구 조례가 아닙니다.' };
 
   const impacts = detail.impacts.filter((x) => x.ordinance.mst === String(ordMst));
+  // 이 조례의 중요도: 인용한 조문이 삭제·이동됐으면(개정 필요) 정비가 필요하다고 써도 되고, 고칠 방향이 하나뿐일 수 있어 초안 1안도 받는다
+  const must = impacts.some((x) => x.grade === 'must');
   const [nw, old, ord] = await Promise.all([getLaw(detail.mst), getLaw(detail.prevMst), getOrdinance(ordMst)]);
   const newBy = new Map(nw.articles.map((a) => [a.no, a]));
   const oldBy = new Map(old.articles.map((a) => [a.no, a]));
@@ -66,7 +83,7 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '' } = 
   const ordWant = [];
   const addOrd = (no) => { if (no && !ordWant.includes(no)) ordWant.push(no); };
   // 우선순위: 영향 판정이 나온 조문 → 이번에 본 법령 조문을 인용한 조문 → 같은 법령 계열을 인용한 조문 → 제1조·제2조(약칭 정의)
-  for (const x of impacts) addOrd(x.at.article);
+  for (const x of [...impacts].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade])) addOrd(x.at.article);
   for (const c of entry.cites) if (sq(c.law) === sq(detail.name) && lawArts.includes(c.article)) addOrd(c.at.article);
   for (const c of entry.cites) if (sq(c.law).replace(/시행령$|시행규칙$/, '') === sq(family)) addOrd(c.at.article);
   const picked = ordWant.slice(0, MAX_ORD_ARTS);
@@ -82,21 +99,26 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '' } = 
     if (b && (!a || norm(a.text) !== norm(b.text))) chunks.push({ id: `old-${no}`, type: '법령(개정 전)', source: `${lawLabel(old)} ${head(b.no, b.title)}`, link: lawLink(detail.prevMst), body: b.text });
   }
   for (const a of ordArts) chunks.push({ id: `ord-${a.no}`, type: '조례(현행)', source: `${ord.name} (성북구 조례 제${ord.promulgationNo}호, 시행 ${dotDate(ord.enforced)}) ${head(a.no, a.title)}`, link: ordinLink(ord.mst), body: a.text });
-  if (nw.reason) chunks.push({ id: 'reason', type: '제개정이유', source: `${lawLabel(nw)} 제개정이유`, link: lawLink(detail.mst), body: nw.reason.slice(0, 1500) });
+  if (nw.reason) chunks.push({ id: 'reason', type: '제개정이유', source: `${lawLabel(nw)} 제개정이유`, link: lawLink(detail.mst), body: nw.reason.slice(0, 800) });
+  const cut = Math.max(250, Math.min(CUT, Math.floor(BUDGET / Math.max(1, chunks.length))));
 
   const item = `${detail.name} ${detail.kind} 제${String(detail.promulgationNo).replace(/^0+/, '')}호 (${detail.changeType}, 공포 ${detail.promulgated}, 시행 ${detail.enforced})`;
   const changedLine = lawArts.map((no) => `${no}(${changedKind.get(no) || '관련'})`).join(', ');
   const ordList = ord.articles.map((a) => head(a.no, a.title)).join(' / ');
+  // 판정이 많으면(한 조례에 10곳 이상) AI가 시간 안에 답하지 못한다 → 중요한 것부터 8곳, 개정 전후 문장은 앞의 4곳만
+  const top = [...impacts].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade]).slice(0, 8);
+  const more = impacts.length - top.length;
   const citeText = impacts.length
-    ? `[인용 항 점검 결과] (서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다)\n${impacts.map((x) => `- ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}${x.before ? ` / ${x.before.label}: ${x.before.text} / ${x.after.label}: ${x.after.text}` : ''}`).join('\n')}\n\n`
+    ? `[인용 항 점검 결과] (서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다. 「개정 필요」를 먼저 봅니다)\n${top.map((x, i) => `- [${GRADE_LABEL[x.grade] || ''}] ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}${x.before && i < 4 ? ` / ${x.before.label}: ${x.before.text.slice(0, 300)} / ${x.after.label}: ${x.after.text.slice(0, 300)}` : ''}`).join('\n')}${more > 0 ? `\n- 그 밖에 문구만 조금 바뀐 인용 ${more}곳(이번 검토에서는 다루지 않아도 됩니다)` : ''}\n\n`
     : '[인용 항 점검 결과]\n- 이 조례가 이번에 바뀐 조문을 직접 인용한 곳은 없습니다. 법령이 조례에 맡긴(위임한) 조문이 바뀌었는지 중심으로 봅니다.\n\n';
   const deleg = detail.delegations.length ? `[조례에 맡긴 바뀐 조문]\n${detail.delegations.map((d) => `- ${d.article}(${d.title}) ${d.kind}: ${d.sentence}`).join('\n')}\n\n` : '';
-  const user = `[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
-    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, CUT)}`).join('\n\n---\n\n');
+  const mustNote = must ? '[서버 판정: 개정 필요]\n이 조례가 인용한 법령 조문이 삭제되었거나 다른 번호로 옮겨져, 조례의 인용이 틀어졌습니다. 이 경우는 verdict 를 「개정 필요」로 쓰고 「정비가 필요합니다」처럼 분명하게 써도 됩니다. 삭제된 내용이 다른 조문이나 새 법률로 옮겨졌는지 제개정이유와 검색된 조문에서 찾아 새 근거로 고치는 초안을 씁니다. 고칠 방향이 하나뿐이면 초안은 1안이어도 됩니다.\n\n' : '';
+  const user = `${mustNote}[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
+    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, cut)}`).join('\n\n---\n\n');
 
   const usedNumbers = ord.articles.map((a) => a.no);
-  const check = (d) => shapeProblem(d) || checkDraft(d, usedNumbers);
-  const r = await askAI(SYSTEM, user, check, { slots: SLOTS });
+  const check = (d) => shapeProblem(d, { minDrafts: must ? 1 : 2 }) || checkDraft(d, usedNumbers, { assert: !must });
+  const r = await askAI(SYSTEM, user, check, { slots: demo ? DEMO_SLOTS : SLOTS });
 
   const pub = (c) => ({ source: c.source, link: c.link, docType: c.type });
   const allowed = new Map(chunks.map((c) => [c.id, pub(c)]));
@@ -114,7 +136,8 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '' } = 
 
   const d = r.data;
   const conclusion = { ...d.conclusion, sources: mapSources(d.conclusion.sources) };
-  if (!VERDICTS.includes(String(conclusion.verdict || '').trim())) conclusion.verdict = '확인 필요';
+  if (must && /개정\s*필요|정비\s*필요/.test(String(conclusion.verdict || ''))) conclusion.verdict = '개정 필요';
+  else if (!VERDICTS.includes(String(conclusion.verdict || '').trim())) conclusion.verdict = '확인 필요';
   // 위임 문구: 서버가 찾은 「조례로 정하는」 문장이 있으면 그대로 쓰고, AI가 인용한 문구는 검색된 조문에 실제로 있을 때만 남긴다
   // 정비 검토(warn)로 판정된 인용 조문의 위임 문장을 먼저, 없으면 이번에 본 조문 중 첫 위임 문장
   const citedArts = [...impacts].sort((x, y) => (x.level === 'warn' ? 0 : 1) - (y.level === 'warn' ? 0 : 1)).map((x) => String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);

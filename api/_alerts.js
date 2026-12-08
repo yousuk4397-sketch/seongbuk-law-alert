@@ -1,8 +1,8 @@
 // 알림: 감시 법령(폐기물관리법·지방세기본법·지방세법과 시행령·시행규칙)의 새 판을 찾고,
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
-import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
-import { currentIndex, loadIndex } from './_ordindex.js';
-import { judge, similarity, hoText, amountShift, shiftText, gradeOf, GRADE_RANK } from './_citecheck.js';
+import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
+import { currentIndex, loadIndex, indexOne } from './_ordindex.js';
+import { judge, similarity, hoText, amountShift, shiftText, gradeOf, GRADE_RANK, amounts } from './_citecheck.js';
 import { diffSegments } from './_diff.js';
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
@@ -149,7 +149,57 @@ const kindOf = (a, prevArt) => {
 const familyOf = (name) => famKey(name);
 const cap = (t, k = 2500) => (t.length > k ? `${t.slice(0, k)}…` : t);
 
-export async function alertDetail(mst, name = '') {
+// demo: 시연 사례(_demos.js). 그 조례를 고치기 전 판으로 바꿔 끼우고, 그 조례만 본다.
+const DELEG = /조례로\s*(?:달리\s*)?정하/;
+
+// 조례가 법 조문을 직접 인용하지 않고 기준 숫자만 옮겨 적은 경우(예: 「19세 이상의 외국인」).
+// 이번 개정으로 법에서 사라진 기준(19세 이상 → 18세 이상)이 이 법을 인용하는 조례 조문에 그대로 남아 있으면 알린다.
+// 법이 「할 수 있다」(재량)로 정한 기준이면 개정 검토, 아니면 법과 다른 기준이라 개정 필요.
+async function figureConflicts(v, changed, oldBy, ordinances, impacts) {
+  const shifts = [];
+  for (const c of changed) {
+    if (c.kind === '삭제' || !c.p) continue;
+    const ap = c.a.paras || {}; const bp = c.p.paras || {};
+    for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
+      const b = amounts(bp[k]); const a = amounts(ap[k]);
+      const gone = b.filter((x) => !a.includes(x));
+      if (gone.length) shifts.push({ title: (c.a.title || '').replace(/\s+/g, ''), article: c.a.no, para: k, gone, now: a.filter((x) => !b.includes(x)), before: bp[k] || '', after: ap[k] || '' });
+    }
+  }
+  if (!shifts.length) return [];
+  const users = ordinances.filter((o) => o.cites.some((c) => sq(c.law) === sq(v.name))).slice(0, 6);
+  const out = [];
+  await Promise.all(users.map(async (o) => {
+    let ord;
+    try { ord = await getOrdinance(o.mst); } catch { return; }
+    for (const art of ord.articles) {
+      const have = new Set(amounts(art.text));
+      for (const s of shifts) {
+        const old = s.gone.filter((x) => have.has(x));
+        if (!old.length) continue;
+        // 같은 숫자라도 다른 이야기일 수 있다(위원 임기 2년 ≠ 벌칙 2년) → 법 조문 제목(예: 주민투표권)이 조례 조문에도 나와야 한다
+        if (s.title.length < 2 || !art.text.replace(/\s+/g, '').includes(s.title)) continue;
+        if ([...impacts, ...out].some((x) => x.ordinance.mst === o.mst && x.at.article === art.no && x.shift)) continue; // 같은 조문은 한 번만
+        const discretionary = /할\s*수\s*있다/.test(s.after);
+        const r = {
+          status: discretionary ? '인용하지 않은 조문에 개정 전 기준' : '법과 다른 기준이 조례에 남음',
+          level: 'warn', shift: true,
+          suggestion: `${shiftText({ old, new: s.now }).replace(/ 조례 반영 검토$/, '')} ${discretionary ? '법이 「할 수 있다」로 정한 기준이므로 반영할지 검토' : '법이 정한 기준과 달라 정비 검토'}`,
+          before: { label: `개정 전 ${s.article} 제${s.para}항`, text: short(s.before, 220) },
+          after: { label: `개정 후 ${s.article} 제${s.para}항`, text: short(s.after, 220) },
+        };
+        out.push({
+          ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
+          at: { article: art.no, title: art.title, paragraph: '' }, cited: `${v.name} ${s.article}제${s.para}항 (기준 숫자)`, snippet: short(art.text, 220),
+          mode: o.promulgated >= v.promulgated ? 'after' : 'before', ...r, grade: discretionary ? 'review' : 'must',
+        });
+      }
+    }
+  }));
+  return out.filter((x) => x.mode === 'before');
+}
+
+export async function alertDetail(mst, name = '', demo = null) {
   const found = await findVersion(mst, name);
   if (!found) return { error: name ? '성북구 조례와 연결된 법령의 판이 아닙니다.' : '감시 법령의 판이 아닙니다.' };
   const { v, prev, w } = found;
@@ -167,7 +217,11 @@ export async function alertDetail(mst, name = '') {
   const movedFrom = new Map(changed.filter((c) => c.a.movedFrom).map((c) => [c.a.movedFrom, c.a.no]));
 
   // 성북구 조례 인용 판정
-  const idx = await currentIndex(12);
+  let idx = await currentIndex(12);
+  if (demo) {
+    const old = await indexOne({ mst: demo.ordMst, name: demo.ord });
+    idx = { ...idx, ordinances: old ? [old] : [] };
+  }
   const impacts = [];
   for (const o of idx.ordinances) {
     const after = o.promulgated >= v.promulgated; // 조례가 이번 개정 뒤에 공포(고쳐졌을 수 있음)
@@ -194,10 +248,13 @@ export async function alertDetail(mst, name = '') {
           const j = judge(c.para, bp, ap);
           const shift = !j.movedTo ? amountShift(hoText(bp[c.para], c.ho), hoText(ap[c.para], c.ho), c.snippet) : null;
           if (shift) Object.assign(j, { status: '인용한 기준 금액·기간 바뀜', level: 'warn', shift });
+          // 법이 조례에 맡기던 문장(「조례로 정하는」)이 이번 개정으로 빠졌으면, 조례가 정한 내용의 근거가 없어진 것
+          if (!j.movedTo && DELEG.test(bp[c.para] || '') && !DELEG.test(ap[c.para] || '')) Object.assign(j, { status: '조례 위임 없어짐', level: 'warn', gone: true });
           if (j.level === 'ok') continue;
           r = {
             status: j.status, level: j.level, movedTo: j.movedTo || null, same: j.same, shift: !!j.shift,
-            suggestion: j.shift ? shiftText(j.shift) : j.movedTo ? `인용한 「제${c.para}항」을 「제${j.movedTo}항」으로 정비 검토 (개정 후 제${c.para}항은 다른 내용)`
+            suggestion: j.gone ? `법 ${c.article} 제${c.para}항에서 「조례로 정하는」 위임 문장이 빠졌습니다. 이 조문을 근거로 조례가 정한 내용은 근거가 없어졌으므로 정비(삭제 등) 검토`
+              : j.shift ? shiftText(j.shift) : j.movedTo ? `인용한 「제${c.para}항」을 「제${j.movedTo}항」으로 정비 검토 (개정 후 제${c.para}항은 다른 내용)`
               : j.level === 'warn' ? `인용한 제${c.para}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토` : `제${c.para}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인`,
           };
         }
@@ -225,6 +282,7 @@ export async function alertDetail(mst, name = '') {
       });
     }
   }
+  impacts.push(...await figureConflicts(v, changed, oldBy, idx.ordinances, impacts));
   impacts.sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade] || a.ordinance.name.localeCompare(b.ordinance.name));
 
   // 조례에 맡긴(위임한) 조문이 바뀐 경우: 조례가 직접 인용하지 않아도 새 조례 사항이 생길 수 있다
@@ -278,11 +336,22 @@ export async function alertDetail(mst, name = '') {
 }
 
 // 알림 하나에서 AI 검토를 고를 수 있는 성북구 조례: 영향 판정이 나온 조례, 없으면 조례에 맡긴 조문이 바뀐 경우의 관련 조례
+// 조례별 중요도는 그 조례에 걸린 판정 중 가장 무거운 것. 개정 필요·개정 검토인 조례가 앞에 온다.
+// (화면은 단순 변경·영향 없음 조례에는 AI 초안 버튼을 앞세우지 않는다)
 export function reviewTargets(detail) {
   const seen = new Map();
-  for (const x of detail.impacts) if (!seen.has(x.ordinance.mst)) seen.set(x.ordinance.mst, { mst: x.ordinance.mst, name: x.ordinance.name, why: '바뀐 조문 인용' });
-  if (detail.delegations.length) for (const r of detail.related.slice(0, 3)) if (!seen.has(r.mst)) seen.set(r.mst, { mst: r.mst, name: r.name, why: '이 법령 인용' });
-  return [...seen.values()];
+  const heavier = (a, b) => (GRADE_RANK[a] <= GRADE_RANK[b] ? a : b);
+  const add = (mst, name, why, grade = 'minor') => {
+    const t = seen.get(mst);
+    if (t) t.grade = heavier(t.grade, grade);
+    else seen.set(mst, { mst, name, why, grade });
+  };
+  for (const x of detail.impacts) add(x.ordinance.mst, x.ordinance.name, '바뀐 조문 인용', x.grade);
+  if (detail.delegations.length) {
+    const dg = detail.delegations.map((x) => x.grade || 'minor').reduce(heavier, 'none');
+    for (const r of detail.related.slice(0, 3)) add(r.mst, r.name, '이 법령 인용', dg);
+  }
+  return [...seen.values()].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade]);
 }
 
 export { CIRCLED };

@@ -26,7 +26,7 @@ export const SYSTEM = `당신은 성북구 조례 담당 공무원을 돕는 법
 
 
 // 답의 모양이 맞는지(결론·조문 대조·초안 2안 이상·초안마다 위치·문안·대비표). 문제가 없으면 ''
-export function shapeProblem(d) {
+export function shapeProblem(d, { minDrafts = 2 } = {}) {
   if (!d.conclusion?.headline || !d.conclusion?.verdict) return '결론 없음';
   if (!Array.isArray(d.comparisons) || !d.comparisons.length) return '조문 대조 없음';
   if (!Array.isArray(d.drafts)) {
@@ -35,7 +35,7 @@ export function shapeProblem(d) {
     if (typeof d.drafts === 'string') { try { JSON.parse(repairJson(d.drafts)); } catch (e) { const pos = Number((String(e.message).match(/position (\d+)/) || [])[1]); where = Number.isFinite(pos) ? ` @${pos}/${d.drafts.length}: …${d.drafts.slice(Math.max(0, pos - 25), pos + 15)}…` : ` ${String(e.message).slice(0, 40)}`; } }
     return `초안 형식 오류(${typeof d.drafts}${where})`;
   }
-  if (d.drafts.length < 2) return `초안이 2안 미만(${d.drafts.length}안)`;
+  if (d.drafts.length < minDrafts) return `초안이 ${minDrafts}안 미만(${d.drafts.length}안)`;
   if (d.drafts.some((x) => !x.amendment || !Array.isArray(x.table) || !x.table.length || !x.position)) return '초안 형식 부족';
   return '';
 }
