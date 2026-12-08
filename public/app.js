@@ -14,6 +14,8 @@ const skeleton = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="ske
 const tag = (t) => `<span class="tag">${esc(t)}</span>`;
 const fmtAt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { hour12: false }); };
 const short = (t) => String(t || '').replace(/^서울특별시 성북구 /, '');
+// 신구조문대비표 칸: 「1. … 2. … 3. …」「가. … 나. …」처럼 한 줄로 이어 붙은 호·목을 줄을 나눠 보여 준다(날짜 「2026. 12.」는 그대로).
+const itemLines = (t) => String(t ?? '').replace(/(?<!\d\.)[ \t]+(?=(?:\d{1,2}|[가-하])\.\s)/g, '\n');
 // 긴 글 줄이기: 낱말(띄어쓰기) 중간을 자르지 않고, 가능하면 「…하고,」「…하며,」 같은 구절 끝에서 끊는다(서버 _util.js clip 과 같음).
 function clip(text, k) {
   const s = String(text ?? '');
@@ -75,10 +77,10 @@ function markChanges(cur, pro) {
 function compareTable(d) {
   const cell = 'border:1px solid #000;padding:6px 8px;vertical-align:top;width:50%';
   const head = `<tr><th style="${cell};text-align:center;background:#F2F2F2">현행</th><th style="${cell};text-align:center;background:#F2F2F2">개정안</th></tr>`;
-  const rows = (d.table || []).map((t) => { const x = markChanges(t.current, t.proposed); return `<tr><td style="${cell}">${x.cur}</td><td style="${cell}">${x.pro}</td></tr>`; }).join('');
+  const rows = (d.table || []).map((t) => { const x = markChanges(itemLines(t.current), itemLines(t.proposed)); return `<tr><td style="${cell}">${x.cur.replace(/\n/g, '<br>')}</td><td style="${cell}">${x.pro.replace(/\n/g, '<br>')}</td></tr>`; }).join('');
   const html = `<table style="border-collapse:collapse;width:100%;font-family:'Malgun Gothic',sans-serif;font-size:11pt">${head}${rows}</table>`;
   const q = (v) => { const t = String(v ?? ''); return /[\t\n"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const text = ['현행\t개정안', ...(d.table || []).map((t) => `${q(t.current)}\t${q(t.proposed)}`)].join('\r\n');
+  const text = ['현행\t개정안', ...(d.table || []).map((t) => `${q(itemLines(t.current))}\t${q(itemLines(t.proposed))}`)].join('\r\n');
   return { html, text };
 }
 async function copyRich(html, text) {
@@ -164,7 +166,7 @@ function aiResultHtml(r, key, again) {
   const drafts = (a.drafts || []).map((d, n) => `<details class="draft fold"${n === 0 ? ' open' : ''}>
       <summary class="draft-head"><h4>${esc(d.title)}</h4></summary>
       <p class="pos">${esc(d.position)}</p>
-      <div class="table-wrap"><table class="cmp"><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody>${(d.table || []).map((t) => { const x = markChanges(t.current, t.proposed); return `<tr><td class="pre">${x.cur}</td><td class="pre">${x.pro}</td></tr>`; }).join('')}</tbody></table></div>
+      <div class="table-wrap"><table class="cmp"><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody>${(d.table || []).map((t) => { const x = markChanges(itemLines(t.current), itemLines(t.proposed)); return `<tr><td class="pre">${x.cur}</td><td class="pre">${x.pro}</td></tr>`; }).join('')}</tbody></table></div>
       <div class="actions tight"><button class="btn small" data-act="copy-table" data-key="${esc(key)}" data-n="${n}">신구조문대비표 복사</button><button class="btn small" data-act="word" data-key="${esc(key)}" data-n="${n}">Word로 내려받기</button></div>
       <dl class="short"><dt>개정 이유</dt><dd>${esc(d.reason)}</dd><dt>장단점</dt><dd>${esc(d.tradeoff)}</dd></dl>
       <details class="more"><summary>개정 문안 전체</summary><div class="law-text">${esc(d.amendment)}</div></details>
