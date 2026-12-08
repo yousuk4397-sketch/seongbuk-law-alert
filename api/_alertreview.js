@@ -1,5 +1,7 @@
 // 알림함의 개정 → 성북구 조례 AI 검토: 사례를 미리 만들어 두지 않아도, 법제처에서 개정 전후 조문과 현행 조례를 바로 받아
 // 사례 화면과 같은 지시문·서버 검사로 조문 대조와 개정 초안을 만든다.
+import fs from 'node:fs';
+import path from 'node:path';
 import { askAI } from './_ai.js';
 import { SYSTEM, VERDICTS, shapeProblem, cleanDrafts } from './_review.js';
 import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
@@ -13,6 +15,8 @@ import { loadAnswer, saveAnswer, storageKind } from './_store.js';
 
 // 알림 검토는 법제처 조회 시간이 더 들어, AI 시간 합계를 75초로 둔다(vercel.json maxDuration 90초)
 const SLOTS = { Claude: 50000, Groq: 15000, Gemini: 10000 };
+// 시연 사례는 한 조례에 고칠 곳이 여러 곳이라 Claude 답이 길다 → Claude 에 시간을 더 준다(Groq·Gemini 는 보통 5초 안에 답한다)
+const DEMO_SLOTS = { Claude: 70000, Groq: 7000, Gemini: 7000 };
 const MAX_LAW_ARTS = 5; // AI에게 넘길 법령 조문 수(많으면 시간 안에 답하지 못한다)
 const MAX_ORD_ARTS = 6;
 const CUT = 1800;
@@ -48,6 +52,13 @@ function pickLawArticles(detail, impacts, entry) {
 export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
   const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
   if (!refresh) {
+    // 시연 사례: 미리 받아 둔 답(docs/서비스데이터/시연답변/<id>.json)이 있으면 바로 보여 준다. 「다시 검토」는 새로 묻는다.
+    if (demo) {
+      try {
+        const b = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'docs', '서비스데이터', '시연답변', `${demo.id}.json`), 'utf8'));
+        return { ...b.response, saved: { at: b.savedAt, storage: 'bundled', fromSaved: true } };
+      } catch { /* 없으면 새로 묻는다 */ }
+    }
     const kept = await loadAnswer(saveKey);
     if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
   }
@@ -107,7 +118,7 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
 
   const usedNumbers = ord.articles.map((a) => a.no);
   const check = (d) => shapeProblem(d, { minDrafts: must ? 1 : 2 }) || checkDraft(d, usedNumbers, { assert: !must });
-  const r = await askAI(SYSTEM, user, check, { slots: SLOTS });
+  const r = await askAI(SYSTEM, user, check, { slots: demo ? DEMO_SLOTS : SLOTS });
 
   const pub = (c) => ({ source: c.source, link: c.link, docType: c.type });
   const allowed = new Map(chunks.map((c) => [c.id, pub(c)]));
