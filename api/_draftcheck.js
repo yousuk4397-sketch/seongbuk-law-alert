@@ -54,7 +54,7 @@ export function assertive(d) {
 // ④ 개정 위치 불분명: 「제8조(납기)」처럼 조문 이름만 쓰고 어떻게 고치는지(「…로 한다」, 「신설한다」 등)가 없다
 export function vaguePosition(draft) {
   const p = String(draft.position || '').trim();
-  return /(?:한다|신설|삭제|이동|옮긴다|추가|바꾼다|고친다)/.test(p) ? '' : p.slice(0, 30);
+  return /(?:한다|신설|삭제|이동|옮긴다|추가|바꾼다|고친다|개정)/.test(p) ? '' : p.slice(0, 30);
 }
 
 // ⑤ 조례 안의 자기 위임: 조례 문안에 「조례로 정하는 바에 따라」처럼 조례가 조례에 맡기는 문장

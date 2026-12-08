@@ -5,6 +5,9 @@ import { SYSTEM, VERDICTS, shapeProblem, cleanDrafts } from './_review.js';
 import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { alertDetail } from './_alerts.js';
 import { currentIndex, indexOne } from './_ordindex.js';
+import { GRADE_RANK } from './_citecheck.js';
+
+const GRADE_LABEL = { must: '개정 필요', review: '개정 검토', minor: '단순 변경', none: '영향 없음' };
 import { getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { loadAnswer, saveAnswer, storageKind } from './_store.js';
 
@@ -33,7 +36,7 @@ const head = (no, title) => `${no}${title ? `(${title})` : ''}`;
 function pickLawArticles(detail, impacts, entry) {
   const want = [];
   const add = (no) => { if (no && !want.includes(no)) want.push(no); };
-  for (const x of impacts) add(String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
+  for (const x of [...impacts].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade])) add(String(x.cited).match(/제\d+조(?:의\d+)?/)?.[0]);
   const changed = new Set(detail.changed.map((c) => c.article));
   const citedHere = new Set(entry.cites.filter((c) => sq(c.law) === sq(detail.name)).map((c) => c.article));
   for (const no of citedHere) if (changed.has(no)) add(no); // 이 조례가 인용한 조문 중 바뀐 것
@@ -69,7 +72,7 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
   const ordWant = [];
   const addOrd = (no) => { if (no && !ordWant.includes(no)) ordWant.push(no); };
   // 우선순위: 영향 판정이 나온 조문 → 이번에 본 법령 조문을 인용한 조문 → 같은 법령 계열을 인용한 조문 → 제1조·제2조(약칭 정의)
-  for (const x of impacts) addOrd(x.at.article);
+  for (const x of [...impacts].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade])) addOrd(x.at.article);
   for (const c of entry.cites) if (sq(c.law) === sq(detail.name) && lawArts.includes(c.article)) addOrd(c.at.article);
   for (const c of entry.cites) if (sq(c.law).replace(/시행령$|시행규칙$/, '') === sq(family)) addOrd(c.at.article);
   const picked = ordWant.slice(0, MAX_ORD_ARTS);
@@ -91,8 +94,11 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
   const item = `${detail.name} ${detail.kind} 제${String(detail.promulgationNo).replace(/^0+/, '')}호 (${detail.changeType}, 공포 ${detail.promulgated}, 시행 ${detail.enforced})`;
   const changedLine = lawArts.map((no) => `${no}(${changedKind.get(no) || '관련'})`).join(', ');
   const ordList = ord.articles.map((a) => head(a.no, a.title)).join(' / ');
+  // 판정이 많으면(한 조례에 10곳 이상) AI가 시간 안에 답하지 못한다 → 중요한 것부터 8곳, 개정 전후 문장은 앞의 4곳만
+  const top = [...impacts].sort((a, b) => GRADE_RANK[a.grade] - GRADE_RANK[b.grade]).slice(0, 8);
+  const more = impacts.length - top.length;
   const citeText = impacts.length
-    ? `[인용 항 점검 결과] (서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다)\n${impacts.map((x) => `- ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}${x.before ? ` / ${x.before.label}: ${x.before.text.slice(0, 300)} / ${x.after.label}: ${x.after.text.slice(0, 300)}` : ''}`).join('\n')}\n\n`
+    ? `[인용 항 점검 결과] (서버가 개정 전후 조문을 비교한 결과입니다. 이 결과와 다르게 쓰지 않습니다. 「개정 필요」를 먼저 봅니다)\n${top.map((x, i) => `- [${GRADE_LABEL[x.grade] || ''}] ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}${x.before && i < 4 ? ` / ${x.before.label}: ${x.before.text.slice(0, 300)} / ${x.after.label}: ${x.after.text.slice(0, 300)}` : ''}`).join('\n')}${more > 0 ? `\n- 그 밖에 문구만 조금 바뀐 인용 ${more}곳(이번 검토에서는 다루지 않아도 됩니다)` : ''}\n\n`
     : '[인용 항 점검 결과]\n- 이 조례가 이번에 바뀐 조문을 직접 인용한 곳은 없습니다. 법령이 조례에 맡긴(위임한) 조문이 바뀌었는지 중심으로 봅니다.\n\n';
   const deleg = detail.delegations.length ? `[조례에 맡긴 바뀐 조문]\n${detail.delegations.map((d) => `- ${d.article}(${d.title}) ${d.kind}: ${d.sentence}`).join('\n')}\n\n` : '';
   const mustNote = must ? '[서버 판정: 개정 필요]\n이 조례가 인용한 법령 조문이 삭제되었거나 다른 번호로 옮겨져, 조례의 인용이 틀어졌습니다. 이 경우는 verdict 를 「개정 필요」로 쓰고 「정비가 필요합니다」처럼 분명하게 써도 됩니다. 삭제된 내용이 다른 조문이나 새 법률로 옮겨졌는지 제개정이유와 검색된 조문에서 찾아 새 근거로 고치는 초안을 씁니다. 고칠 방향이 하나뿐이면 초안은 1안이어도 됩니다.\n\n' : '';

@@ -163,7 +163,7 @@ async function figureConflicts(v, changed, oldBy, ordinances, impacts) {
     for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
       const b = amounts(bp[k]); const a = amounts(ap[k]);
       const gone = b.filter((x) => !a.includes(x));
-      if (gone.length) shifts.push({ article: c.a.no, para: k, gone, now: a.filter((x) => !b.includes(x)), before: bp[k] || '', after: ap[k] || '' });
+      if (gone.length) shifts.push({ title: (c.a.title || '').replace(/\s+/g, ''), article: c.a.no, para: k, gone, now: a.filter((x) => !b.includes(x)), before: bp[k] || '', after: ap[k] || '' });
     }
   }
   if (!shifts.length) return [];
@@ -177,6 +177,8 @@ async function figureConflicts(v, changed, oldBy, ordinances, impacts) {
       for (const s of shifts) {
         const old = s.gone.filter((x) => have.has(x));
         if (!old.length) continue;
+        // 같은 숫자라도 다른 이야기일 수 있다(위원 임기 2년 ≠ 벌칙 2년) → 법 조문 제목(예: 주민투표권)이 조례 조문에도 나와야 한다
+        if (s.title.length < 2 || !art.text.replace(/\s+/g, '').includes(s.title)) continue;
         if ([...impacts, ...out].some((x) => x.ordinance.mst === o.mst && x.at.article === art.no && x.shift)) continue; // 같은 조문은 한 번만
         const discretionary = /할\s*수\s*있다/.test(s.after);
         const r = {
