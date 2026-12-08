@@ -139,9 +139,9 @@ export function checkCitations(cfg) {
             : j.level === 'warn' ? `인용한 제${n}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토`
               : j.level === 'check' ? `제${n}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` : '정비할 것 없음',
           ordinanceText: short(text, 220),
-          before: { label: `${cfg.beforeLabel} 제${n}항${ho}`, text: short(bScope, 700) },
-          after: { label: `${cfg.afterLabel} 제${n}항${ho}`, text: short(aScope, 700) || '(없음)' },
-          moved: j.movedTo ? { label: `${cfg.afterLabel} 제${j.movedTo}항`, text: short(ap[j.movedTo], 700) } : null,
+          before: { label: `${cfg.beforeLabel} 제${n}항${ho}`, text: short(bScope, 1500) },
+          after: { label: `${cfg.afterLabel} 제${n}항${ho}`, text: short(aScope, 1500) || '(없음)' },
+          moved: j.movedTo ? { label: `${cfg.afterLabel} 제${j.movedTo}항`, text: short(ap[j.movedTo], 1500) } : null,
           source: c.meta['화면용 출처'],
           link: c.meta['원문 링크'] || '',
         });
