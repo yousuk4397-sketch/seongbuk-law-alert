@@ -73,3 +73,12 @@ test('중요도 네 단계: 항 번호 이동은 개정 필요, 금액 바뀜은
   assert.equal(gradeOf({ status: '인용한 조 문구 일부 바뀜', same: 0.7 }), 'review');
   assert.equal(gradeOf({ status: '그대로', level: 'ok' }), 'none');
 });
+
+test('중요도: 조례 위임이 빠지거나 법과 다른 기준이 남으면 개정 필요, 나이 기준도 숫자로 본다', async () => {
+  const { gradeOf, amountShift } = await import('../api/_citecheck.js');
+  assert.equal(gradeOf({ status: '조례 위임 없어짐', level: 'warn' }), 'must');
+  assert.equal(gradeOf({ status: '법과 다른 기준이 조례에 남음', level: 'warn', shift: true }), 'must');
+  assert.equal(gradeOf({ status: '인용하지 않은 조문에 개정 전 기준', level: 'warn', shift: true }), 'review');
+  const s = amountShift('19세 이상 주민 중', '18세 이상 주민 중', '19세 이상의 외국인으로서');
+  assert.deepEqual(s, { old: ['19세이상'], new: ['18세이상'] });
+});
