@@ -2,6 +2,7 @@
 // - 「지방세기본법 시행령」 제62조의2제5항 처럼 이름을 직접 쓴 인용
 // - 「지방세기본법 시행령」(이하 "영"이라 한다) 처럼 약칭을 정한 뒤 「영 제62조의2제5항」으로 쓴 인용
 // - 「지방세법」 제4조 및 같은 법 시행령 제3조 및 제4조 처럼 「같은 법」으로 이어 쓴 인용
+import { clip } from './_util.js';
 import { WATCH_NAMES } from './_lawapi.js';
 
 const ART = '제\\d+조(?:의\\d+)?';
@@ -16,7 +17,7 @@ function aliases(text) {
   return map;
 }
 
-const short = (t, k = 140) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
+const short = (t, k = 140) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return clip(s, k); };
 const num = (s) => (s ? Number(String(s).match(/\d+/)[0]) : null);
 
 // 인용된 이름의 종류: 법령(법률·대통령령·부령) / 서울시 조례·규칙 / 성북구 자치법규(자기 자신 등, 뺀다) / 그 밖(뺀다)

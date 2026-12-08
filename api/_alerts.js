@@ -1,5 +1,6 @@
 // 알림: 감시 법령(폐기물관리법·지방세기본법·지방세법과 시행령·시행규칙)의 새 판을 찾고,
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
+import { clip } from './_util.js';
 import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { currentIndex, loadIndex, indexOne } from './_ordindex.js';
 import { judge, similarity, hoText, amountShift, shiftText, gradeOf, GRADE_RANK, amounts } from './_citecheck.js';
@@ -7,7 +8,7 @@ import { diffSegments } from './_diff.js';
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''); // 한국 시각 날짜
-const short = (t, k = 160) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
+const short = (t, k = 160) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return clip(s, k); };
 const daysAgo = (n) => { const d = new Date(Date.now() + 9 * 3600e3 - n * 86400e3); return d.toISOString().slice(0, 10).replace(/-/g, ''); };
 
 // 판 목록은 한 시간 동안 기억한다(함수가 살아 있는 동안)
@@ -147,7 +148,7 @@ const kindOf = (a, prevArt) => {
   return '개정';
 };
 const familyOf = (name) => famKey(name);
-const cap = (t, k = 2500) => (t.length > k ? `${t.slice(0, k)}…` : t);
+const cap = (t, k = 2500) => clip(t, k);
 
 // demo: 시연 사례(_demos.js). 그 조례를 고치기 전 판으로 바꿔 끼우고, 그 조례만 본다.
 const DELEG = /조례로\s*(?:달리\s*)?정하/;
@@ -306,7 +307,7 @@ export async function alertDetail(mst, name = '', demo = null) {
     promulgationNo: v.promulgationNo, promulgated: dotDate(v.promulgated), enforced: dotDate(v.enforced),
     upcoming: v.enforced > today(), changeType: v.changeType, link: lawLink(v.mst), prevLink: lawLink(prev.mst),
     prevLabel: `${prev.kind} 제${prev.promulgationNo}호 (시행 ${dotDate(prev.enforced)})`,
-    reason: short(nw.reason, 600),
+    reason: short(nw.reason, 2000),
     changed: changed.map((c, i) => ({
       article: c.a.no, title: c.a.title, kind: c.kind, movedFrom: c.a.movedFrom || '',
       diff: i < MAX_DIFF ? diffSegments(cap(c.p?.text || ''), cap(c.a.text)) : null,

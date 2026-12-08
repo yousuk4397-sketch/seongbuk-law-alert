@@ -14,6 +14,16 @@ const skeleton = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="ske
 const tag = (t) => `<span class="tag">${esc(t)}</span>`;
 const fmtAt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { hour12: false }); };
 const short = (t) => String(t || '').replace(/^서울특별시 성북구 /, '');
+// 긴 글 줄이기: 낱말(띄어쓰기) 중간을 자르지 않고, 가능하면 「…하고,」「…하며,」 같은 구절 끝에서 끊는다(서버 _util.js clip 과 같음).
+function clip(text, k) {
+  const s = String(text ?? '');
+  if (s.length <= k) return s;
+  let t = s.slice(0, k + 1);
+  const clause = [...t.matchAll(/[가-힣](?:고|며|여|서|면|나|데),\s/g)].pop();
+  if (clause && clause.index > k * 0.6) t = t.slice(0, clause.index + 2);
+  else { const i = t.lastIndexOf(' '); t = i > k * 0.6 ? t.slice(0, i) : s.slice(0, k); }
+  return `${t.replace(/[\s,·ㆍ(「『[‘“]+$/u, '')}…`;
+}
 const here = (prefix) => location.hash.startsWith(prefix);
 
 /* ---------- 판정 표시: 세 가지 색으로만 ---------- */
@@ -506,9 +516,12 @@ async function renderLaw(mst, name = '', demoId = '') {
   const rows = d.impacts.length ? tableOf(d.impacts.slice(0, SHOW)) + (d.impacts.length > SHOW ? `<details class="more"><summary>나머지 ${d.impacts.length - SHOW}곳 더 보기</summary>${tableOf(d.impacts.slice(SHOW))}</details>` : '') : '';
   const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
-  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s+/g, ' ').trim();
+  // 「개정이유 및 주요내용」「제정이유」「제·개정이유」 모두 한 덩어리 제목으로 보고 뗀다.
+  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇?\s*(?:제정|개정|제\s*[·ㆍ]\s*개정|제정\s*[·ㆍ]\s*개정)\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s+/g, ' ').trim();
   const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
-  const reason = first.length > 220 ? `${first.slice(0, 220)}…` : first;
+  // 길면 구절 끝에서 줄이고, 바로 아래 「이어서 보기」로 나머지를 펼친다(문장 중간에서 끊긴 채 끝나지 않게).
+  const reason = clip(first, 200);
+  const reasonMore = reason !== why ? `<details class="more slim"><summary>개정 이유 이어서 보기</summary><p>${esc(why)}</p></details>` : '';
   view.innerHTML = `${back}
     <div class="page-head">
       <div class="case-top">${badge(l.kind)}${d.upcoming ? tag('시행 예정') : ''}<span class="t3">${demo ? `시연 사례 · ${esc(demo.state)}` : '최근 법령 개정 · 법제처 실시간'}</span></div>
@@ -518,7 +531,7 @@ async function renderLaw(mst, name = '', demoId = '') {
     ${demo ? `<div class="notice"><strong>시연 사례입니다</strong>법제처의 실제 법령 판과 성북구 조례(${esc(demo.state)})로, 최근 개정 알림과 똑같은 방식으로 검토합니다. 결과는 아래 ①~③에서 보고, 조례의 현재 상태는 맨 아래에 있습니다.</div>` : ''}
     ${stepBlock(1, '무엇이 바뀌었나', `
       <p class="law-name">${tag(d.changeType)} <span class="t3">공포 ${esc(d.promulgated)} · 시행 ${esc(d.enforced)} · 바뀐 조문 ${d.changed.length}개</span></p>
-      ${reason ? `<p><span class="q-k">개정 이유</span>${esc(reason)}</p>` : ''}
+      ${reason ? `<p class="reason"><span class="q-k">개정 이유</span>${esc(reason)}</p>${reasonMore}` : ''}
       <details class="more"><summary>바뀐 조문 ${d.changed.length}개 보기</summary>${changed}</details>`)}
     ${stepBlock(2, '어느 조례가 영향받나', `
       ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p>${rows}` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
@@ -740,7 +753,7 @@ document.addEventListener('change', async (e) => {
   const id = bt.dataset.board, field = bt.dataset.field;
   const board = loadBoard(); const cur = entry(board, id);
   if (cur[field] === bt.value) return;
-  const show = (v) => (v === '' ? '(비어 있음)' : v.length > 40 ? `${v.slice(0, 40)}…` : v);
+  const show = (v) => (v === '' ? '(비어 있음)' : clip(v, 40));
   cur.history = [...cur.history, { at: fmtNow(), text: `${FIELD_LABEL[field]}: ${show(cur[field])} → ${show(bt.value)}` }];
   cur[field] = bt.value;
   board[id] = cur; saveBoard(board);

@@ -104,6 +104,9 @@ label.check input { width: 18px; height: 18px; }
 .step-n { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--primary-70); color: #fff; font-size: 15px; font-weight: 800; }
 .step-body { max-width: 900px; }
 .step-body > p { margin: 0 0 12px; }
+/* 긴 설명 문단은 한 줄이 너무 길지 않게(읽는 눈이 덜 지치게), 줄 간격도 조금 넉넉히 */
+.step-body > p, .step-body details > p, .callout, .notice { max-width: 46em; }
+.step-body > p.reason, .step-body details > p { line-height: 1.75; }
 .law-name { margin: 0 0 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .law-name .t3 { margin: 0; }
 ul.bullets { margin: 0 0 12px; }

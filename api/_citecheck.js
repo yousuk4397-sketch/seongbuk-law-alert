@@ -1,6 +1,7 @@
 // 인용 항 번호 검사: 조례가 상위 법령의 「제○조제○항」을 인용하고 있을 때, 상위 법령 개정으로 그 항의 내용이 바뀌거나 다른 항으로 옮겨졌는지 서버가 규칙으로 찾는다(AI를 쓰지 않는다).
 // 예) 지방세기본법 시행령 제62조의2: 법인 기준 제3항이 신설되면서 뒤 항이 하나씩 밀렸다.
 //     구세 기본 조례 제7조 제2항의 「영 제62조의2제5항」(선정 주체)은 개정 후 제5항(청구금액 2천만원)을 가리키게 된다.
+import { clip } from './_util.js';
 import { findChunk, articleChunks, cleanBody } from './_docs.js';
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
@@ -101,7 +102,7 @@ export function gradeOf({ status = '', level = '', same, movedTo, shift } = {}) 
 }
 
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const short = (t, k = 140) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
+const short = (t, k = 140) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return clip(s, k); };
 
 // cfg: { ordinanceNumber, aliases:['영', …], article:'제62조의2', lawLabel:'지방세기본법 시행령', before:{number,article}, after:{number,article}, beforeLabel, afterLabel }
 // 반환: 조례에서 찾은 인용마다 { article, paragraph, cited, status, level, movedTo?, suggestion, before:{label,text}, after:{label,text}, moved?:{label,text} }
