@@ -770,10 +770,15 @@ document.addEventListener('change', async (e) => {
 
 // 화면에 보이는 글에서 「…」 바로 뒤 조사(를·로·은 등)가 다음 줄 맨 앞에 홀로 남지 않게 붙여 둔다(보이지 않는 글자 U+2060).
 // 복사·Word 내려받기 글은 화면이 아니라 원래 문자열로 만들므로 영향이 없다.
-const GLUE = /([」』)\]])(?=[가-힣])/g;
+const GLUE = /([」』)\]”])(?=[가-힣])/g;
+const NEST = /「(「[^「」]+」[^「」]*)」/g;
 function glue(root) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    // AI 글의 「「산림보호법」 제45조의9」처럼 겹친 낫표는 개정문 관례대로 “「산림보호법」 제45조의9”로 보여 준다
+    if (NEST.test(n.data)) { NEST.lastIndex = 0; n.data = n.data.replace(NEST, '“$1”'); }
+    if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
+  }
 }
 new MutationObserver((list) => { for (const m of list) m.addedNodes.forEach((n) => { if (n.nodeType === 1) glue(n); else if (n.nodeType === 3) glue(n.parentNode); }); })
   .observe(view, { childList: true, subtree: true });
