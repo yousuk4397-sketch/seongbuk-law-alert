@@ -801,7 +801,9 @@ function breakClauses(root) {
     if (!cuts.length) continue;
     // 덩어리마다 블록으로 감싸서, 덩어리 안에서 줄 길이를 고르게(마지막 줄에 「있도록 하고,」만 남지 않게) 한다
     const frag = document.createDocumentFragment(); let pos = 0;
-    const chunk = (x) => { const sp = document.createElement('span'); sp.className = 'cl'; sp.textContent = x; frag.append(sp); };
+    const prev = n.previousSibling;
+    const lead = prev && (prev.nodeType === 3 ? prev.data.trim() : prev.nodeType === 1 && /^inline/.test(getComputedStyle(prev).display));
+    const chunk = (x) => { const sp = document.createElement('span'); sp.className = !frag.childNodes.length && lead ? 'cl lead' : 'cl'; sp.textContent = x; frag.append(sp); };
     for (const [a, b] of cuts) { chunk(t.slice(pos, a)); pos = b; }
     chunk(t.slice(pos));
     n.replaceWith(frag);
