@@ -16,7 +16,7 @@ const SLOTS = { Claude: 50000, Groq: 15000, Gemini: 10000 };
 const MAX_LAW_ARTS = 5; // AI에게 넘길 법령 조문 수(많으면 시간 안에 답하지 못한다)
 const MAX_ORD_ARTS = 6;
 const CUT = 1800;
-const BUDGET = 7000; // [검색된 조문] 글자 수 합계 상한(넘으면 조문마다 줄인다. Groq 무료 한도·Claude 시간 안에 들도록)
+const BUDGET = 4500; // [검색된 조문] 글자 수 합계 상한(넘으면 조문마다 줄인다. Groq 무료 한도·Claude 시간 안에 들도록)
 
 export const WRITING_RULES = [
   '[조례 조문 목록]에 있는 번호는 이미 쓰인 번호입니다. 이 번호로 조문을 신설하지 않습니다. 신설하면 목록에 없는 번호를 씁니다.',
@@ -88,8 +88,8 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
     if (b && (!a || norm(a.text) !== norm(b.text))) chunks.push({ id: `old-${no}`, type: '법령(개정 전)', source: `${lawLabel(old)} ${head(b.no, b.title)}`, link: lawLink(detail.prevMst), body: b.text });
   }
   for (const a of ordArts) chunks.push({ id: `ord-${a.no}`, type: '조례(현행)', source: `${ord.name} (성북구 조례 제${ord.promulgationNo}호, 시행 ${dotDate(ord.enforced)}) ${head(a.no, a.title)}`, link: ordinLink(ord.mst), body: a.text });
-  if (nw.reason) chunks.push({ id: 'reason', type: '제개정이유', source: `${lawLabel(nw)} 제개정이유`, link: lawLink(detail.mst), body: nw.reason.slice(0, 1500) });
-  const cut = Math.max(500, Math.min(CUT, Math.floor(BUDGET / Math.max(1, chunks.length))));
+  if (nw.reason) chunks.push({ id: 'reason', type: '제개정이유', source: `${lawLabel(nw)} 제개정이유`, link: lawLink(detail.mst), body: nw.reason.slice(0, 800) });
+  const cut = Math.max(250, Math.min(CUT, Math.floor(BUDGET / Math.max(1, chunks.length))));
 
   const item = `${detail.name} ${detail.kind} 제${String(detail.promulgationNo).replace(/^0+/, '')}호 (${detail.changeType}, 공포 ${detail.promulgated}, 시행 ${detail.enforced})`;
   const changedLine = lawArts.map((no) => `${no}(${changedKind.get(no) || '관련'})`).join(', ');
