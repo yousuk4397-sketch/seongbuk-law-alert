@@ -65,7 +65,8 @@ export function selfDelegation(draft) {
 }
 
 // 반환: 문제가 없으면 '', 있으면 「검사: …」 한 줄(어느 AI가 왜 탈락했는지 화면에 그대로 보인다)
-export function checkDraft(d, used) {
+// assert=false: 인용한 법령 조문이 삭제·이동된 「개정 필요」 조례는 「정비가 필요합니다」가 맞는 말이므로 단정 표현 검사를 하지 않는다
+export function checkDraft(d, used, { assert = true } = {}) {
   const problems = [];
   const conflicts = (d.drafts || []).flatMap((x) => numberConflicts(x, used));
   if (conflicts.length) problems.push(`번호 충돌(${[...new Set(conflicts)].join(', ')})`);
@@ -75,7 +76,7 @@ export function checkDraft(d, used) {
   if (vague.length) problems.push(`개정 위치 불분명(${vague.join(', ')})`);
   const self = (d.drafts || []).flatMap(selfDelegation);
   if (self.length) problems.push(`조례 안의 자기 위임(${[...new Set(self)].join(', ')})`);
-  const strong = assertive(d);
+  const strong = assert ? assertive(d) : [];
   if (strong.length) problems.push(`단정 표현(${strong.join(', ')})`);
   return problems.length ? `검사: ${problems.join(' / ')}` : '';
 }
