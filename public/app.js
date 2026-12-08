@@ -780,10 +780,10 @@ function glue(root) {
     if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
   }
 }
-// 긴 설명 글 줄바꿈: 「…하고,」「…하며,」「…하는 한편,」 같은 이음말 뒤와 「단점:」 앞에서 새 줄을 시작한다(글자는 그대로).
-// 덩어리 안에서는 화면 너비에 맞춰 어절 단위로 넘긴다. 앞뒤 덩어리가 너무 짧으면(25자 미만) 나누지 않는다.
+// 긴 설명 글 줄바꿈: 「…하고,」「…하며,」「…하는 한편,」 같은 이음말 뒤, 문장이 끝난 뒤, 「단점:」 앞에서 새 줄을 시작한다(글자는 그대로).
+// 덩어리 안에서는 화면 너비에 맞춰 어절 단위로 넘긴다. 앞 덩어리가 25자 미만이거나 뒤가 12자 미만이면 나누지 않는다.
 // 조문 원문·신구조문대비표·입력칸·버튼·제목은 건드리지 않는다.
-const CLAUSE = /(?<=[가-힣](?:고|며|편)),[ \t]+|[ \t]+(?=단점\s*:)/g;
+const CLAUSE = /(?<=[가-힣](?:고|며|편)),[ \t]+|(?<=[가-힣]\.)[ \t]+(?=[^\s\d])|[ \t]+(?=단점\s*:)/g; // 이음말 뒤 · 문장 끝(「…습니다.」) 뒤 · 「단점:」 앞
 const NO_BREAK = '.cl,summary,h1,h2,h3,h4,button,label,select,textarea,input,.law-text,.pre,.cmp,.chip,.status,.prog,.tag,.badge,a,code,pre,.diff';
 function breakClauses(root) {
   const base = root.nodeType === 1 ? root : root.parentNode;
@@ -796,7 +796,7 @@ function breakClauses(root) {
     const t = n.data; const cuts = []; let last = 0;
     for (const m of t.matchAll(CLAUSE)) {
       const at = m.index + (m[0].startsWith(',') ? 1 : 0); // 쉼표는 앞줄 끝에 남긴다
-      if (at - last >= 25 && t.length - (m.index + m[0].length) >= 25) { cuts.push([at, m.index + m[0].length]); last = m.index + m[0].length; }
+      if (at - last >= 25 && t.length - (m.index + m[0].length) >= 12) { cuts.push([at, m.index + m[0].length]); last = m.index + m[0].length; }
     }
     if (!cuts.length) continue;
     // 덩어리마다 블록으로 감싸서, 덩어리 안에서 줄 길이를 고르게(마지막 줄에 「있도록 하고,」만 남지 않게) 한다
