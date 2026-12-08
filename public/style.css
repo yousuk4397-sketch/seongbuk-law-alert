@@ -277,4 +277,6 @@ details.draft[open] > summary { margin-bottom: 8px; }
 /* 맨 위 메뉴가 화면에 붙어 있어서, 쪽을 넘기거나 목차로 이동할 때 첫 줄이 메뉴 밑에 가려지지 않게 */
 html { scroll-padding-top: 76px; }
 /* 이음말마다 나눈 덩어리(app.js breakClauses): 한 덩어리씩 새 줄, 덩어리 안 줄 길이는 고르게 */
-.cl { display: block; text-wrap: balance; }
+.cl { display: block; text-wrap: pretty; }
+/* 넓은 화면에서는 덩어리가 대개 6줄 이하라 줄 길이를 고르게(balance), 좁은 화면은 끝줄만 짧지 않게(pretty) */
+@media (min-width: 900px) { .cl { text-wrap: balance; } }
