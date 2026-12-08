@@ -3,7 +3,7 @@
 //     /api/lawtext?ordin=1234059
 // 실제 사이트(production)에서는 동작하지 않는다.
 import { send, getQuery } from './_util.js';
-import { WATCH_NAMES, listVersions, getLaw, getOrdinance } from './_lawapi.js';
+import { listVersions, getLaw, getOrdinance } from './_lawapi.js';
 
 export default async function handler(req, res) {
   if (process.env.VERCEL_ENV === 'production') return send(res, 404, { error: '없는 API입니다.' });
@@ -24,7 +24,7 @@ export default async function handler(req, res) {
       const o = await getOrdinance(q.ordin);
       return send(res, 200, { ...o, articles: pick(o.articles) });
     }
-    if (!WATCH_NAMES.has(q.name)) return send(res, 400, { error: '감시 법령 이름이 아닙니다.' });
+    if (!q.name) return send(res, 400, { error: 'name=법령 이름' });
     const list = await listVersions(q.name);
     if (q.versions) return send(res, 200, { versions: list });
     const date = String(q.date || '99999999').replace(/\D/g, '');
