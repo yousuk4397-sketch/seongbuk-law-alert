@@ -42,9 +42,9 @@ a { color: var(--primary-60); }
 }
 @media (max-width: 360px) { .brand { font-size: 15px; } .topnav a { padding: 6px 6px; } }
 
-main { padding-top: 32px; padding-bottom: 64px; min-height: 60vh; }
+main, main.container { padding-top: 32px; padding-bottom: 64px; min-height: 60vh; }
 main:focus { outline: none; }
-@media (max-width: 640px) { main { padding-top: 20px; } }
+@media (max-width: 640px) { main, main.container { padding-top: 20px; } }
 
 /* ---------- 글자 ---------- */
 h2 { font-size: 30px; line-height: 1.35; letter-spacing: -0.01em; margin: 0 0 10px; }
@@ -57,7 +57,7 @@ h3 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; }
 p.t3 { margin: 8px 0 0; }
 .muted { color: var(--fg-3); font-size: 15px; }
 .sec-h { font-size: 22px; margin: 40px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.sec-h:first-of-type { margin-top: 8px; }
+.sec-h:first-child { margin-top: 8px; }
 @media (max-width: 640px) { h2 { font-size: 23px; } .lede { font-size: 16px; margin-bottom: 20px; } .sec-h { font-size: 19px; margin-top: 32px; } }
 .warn-line { color: var(--warning); }
 .pre { white-space: pre-wrap; }
@@ -165,6 +165,13 @@ details.more { border: 1px solid var(--gray-30); border-radius: var(--r-m); padd
 details.more > summary { cursor: pointer; font-weight: 700; font-size: 15px; min-height: 28px; }
 details.more[open] > summary { margin-bottom: 10px; }
 details.more.slim { padding: 6px 12px; margin: 8px 0 0; }
+details.more + details.more { margin-top: 10px; }
+/* 조문 번호·제목은 한 덩어리로(「제11조 / (지방…설치)」처럼 갈라지지 않게), 조문 문장은 그 아래 줄에 */
+.nobr { white-space: nowrap; }
+@media (max-width: 640px) { .nobr { white-space: normal; } }
+.deleg-s { display: block; margin-top: 2px; line-height: 1.7; }
+/* 버튼 줄 안의 진행 상태 칩은 버튼 높이에 맞춰 늘어나지 않게 가운데 정렬 */
+.actions .prog { align-self: center; }
 details.more.slim > summary { font-size: 14px; }
 details.more.tech { margin-top: 32px; background: var(--gray-10); border-color: var(--gray-20); }
 details.more.tech > summary { color: var(--fg-2); }

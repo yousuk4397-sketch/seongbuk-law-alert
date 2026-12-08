@@ -298,7 +298,7 @@ export async function alertDetail(mst, name = '', demo = null) {
       const sentence = (c.a.text.split(/\n|(?<=[다지]\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
       // 새로 맡긴 조문이거나 내용이 꽤 바뀌었으면 개정 검토, 표현만 조금 바뀌었으면 단순 변경
       const grade = c.kind === '신설' || similarity(c.p?.text || '', c.a.text) < 0.95 ? 'review' : 'minor';
-      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220), grade };
+      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 600), grade };
     });
 
   const MAX_DIFF = 40;
