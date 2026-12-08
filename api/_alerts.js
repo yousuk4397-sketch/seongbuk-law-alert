@@ -1,7 +1,7 @@
 // 알림: 감시 법령(폐기물관리법·지방세기본법·지방세법과 시행령·시행규칙)의 새 판을 찾고,
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
 import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, dotDate, lawLink, ordinLink } from './_lawapi.js';
-import { currentIndex, loadIndex } from './_ordindex.js';
+import { currentIndex, loadIndex, indexOne } from './_ordindex.js';
 import { judge, similarity, hoText, amountShift, shiftText, gradeOf, GRADE_RANK } from './_citecheck.js';
 import { diffSegments } from './_diff.js';
 
@@ -149,7 +149,8 @@ const kindOf = (a, prevArt) => {
 const familyOf = (name) => famKey(name);
 const cap = (t, k = 2500) => (t.length > k ? `${t.slice(0, k)}…` : t);
 
-export async function alertDetail(mst, name = '') {
+// demo: 시연 사례(_demos.js). 그 조례를 고치기 전 판으로 바꿔 끼우고, 그 조례만 본다.
+export async function alertDetail(mst, name = '', demo = null) {
   const found = await findVersion(mst, name);
   if (!found) return { error: name ? '성북구 조례와 연결된 법령의 판이 아닙니다.' : '감시 법령의 판이 아닙니다.' };
   const { v, prev, w } = found;
@@ -167,7 +168,11 @@ export async function alertDetail(mst, name = '') {
   const movedFrom = new Map(changed.filter((c) => c.a.movedFrom).map((c) => [c.a.movedFrom, c.a.no]));
 
   // 성북구 조례 인용 판정
-  const idx = await currentIndex(12);
+  let idx = await currentIndex(12);
+  if (demo) {
+    const old = await indexOne({ mst: demo.ordMst, name: demo.ord });
+    idx = { ...idx, ordinances: old ? [old] : [] };
+  }
   const impacts = [];
   for (const o of idx.ordinances) {
     const after = o.promulgated >= v.promulgated; // 조례가 이번 개정 뒤에 공포(고쳐졌을 수 있음)
