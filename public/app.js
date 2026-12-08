@@ -519,10 +519,10 @@ async function renderLaw(mst, name = '', demoId = '') {
   const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b class="nobr">${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b><span class="deleg-s">${esc(x.sentence)}</span></li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
   // 「개정이유 및 주요내용」「제정이유」「제·개정이유」 모두 한 덩어리 제목으로 보고 뗀다.
-  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇?\s*(?:제정|개정|제\s*[·ㆍ]\s*개정|제정\s*[·ㆍ]\s*개정)\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s+/g, ' ').trim();
+  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇?\s*(?:제정|개정|제\s*[·ㆍ]\s*개정|제정\s*[·ㆍ]\s*개정)\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s*<\s*법제처\s*제공\s*>/g, '').replace(/\s+/g, ' ').trim();
   const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
-  // 길면 구절 끝에서 줄이고, 바로 아래 「이어서 보기」로 나머지를 펼친다(문장 중간에서 끊긴 채 끝나지 않게).
-  const reason = clip(first, 200);
+  // 첫 문장은 이음말마다 줄을 바꿔 끝까지 보여 준다. 아주 길 때만(600자 넘게) 구절 끝에서 줄이고 「전체 보기」로 펼친다.
+  const reason = clip(first, 600);
   const reasonMore = reason !== why ? `<details class="more slim"><summary>개정 이유 전체 보기</summary><p>${esc(why)}</p></details>` : '';
   view.innerHTML = `${back}
     <div class="page-head">
@@ -780,7 +780,32 @@ function glue(root) {
     if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
   }
 }
-new MutationObserver((list) => { for (const m of list) m.addedNodes.forEach((n) => { if (n.nodeType === 1) glue(n); else if (n.nodeType === 3) glue(n.parentNode); }); })
+// 긴 설명 글 줄바꿈: 「…하고,」「…하며,」「…하는 한편,」 같은 이음말 뒤와 「단점:」 앞에서 새 줄을 시작한다(글자는 그대로).
+// 덩어리 안에서는 화면 너비에 맞춰 어절 단위로 넘긴다. 앞뒤 덩어리가 너무 짧으면(25자 미만) 나누지 않는다.
+// 조문 원문·신구조문대비표·입력칸·버튼·제목은 건드리지 않는다.
+const CLAUSE = /(?<=[가-힣](?:고|며|편)),[ \t]+|[ \t]+(?=단점\s*:)/g;
+const NO_BREAK = 'summary,h1,h2,h3,h4,button,label,select,textarea,input,.law-text,.pre,.cmp,.chip,.status,.prog,.tag,.badge,a,code,pre,.diff';
+function breakClauses(root) {
+  const base = root.nodeType === 1 ? root : root.parentNode;
+  if (!base || base.closest?.(NO_BREAK)) return;
+  const w = document.createTreeWalker(base, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.length >= 60 && CLAUSE.test(n.data)) { CLAUSE.lastIndex = 0; nodes.push(n); }
+  for (const n of nodes) {
+    if (n.parentElement?.closest(NO_BREAK)) continue;
+    const t = n.data; const cuts = []; let last = 0;
+    for (const m of t.matchAll(CLAUSE)) {
+      const at = m.index + (m[0].startsWith(',') ? 1 : 0); // 쉼표는 앞줄 끝에 남긴다
+      if (at - last >= 25 && t.length - (m.index + m[0].length) >= 25) { cuts.push([at, m.index + m[0].length]); last = m.index + m[0].length; }
+    }
+    if (!cuts.length) continue;
+    const frag = document.createDocumentFragment(); let pos = 0;
+    for (const [a, b] of cuts) { frag.append(t.slice(pos, a), document.createElement('br')); pos = b; }
+    frag.append(t.slice(pos));
+    n.replaceWith(frag);
+  }
+}
+new MutationObserver((list) => { for (const m of list) m.addedNodes.forEach((n) => { const r = n.nodeType === 1 ? n : n.parentNode; if (!r) return; glue(r); breakClauses(r); }); })
   .observe(view, { childList: true, subtree: true });
 
 lastHash = location.hash;
