@@ -299,7 +299,11 @@ function drawRecent() {
   const seen = state.seenAtOpen || (state.seenAtOpen = loadSeen());
   const inWindow = [...state.changes.values()].filter((a) => days.includes(a.day));
   const judged = inWindow.filter((a) => state.detail[a.mst]).length;
-  box.innerHTML = list.length ? `<div class="recent-list">${list.map((a) => recentCard(a, seen)).join('')}</div>`
+  // 한 쪽에 PAGE개씩. 판정이 끝날 때마다 순서가 바뀌므로 쪽 번호만 기억한다.
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  state.home.page = Math.min(state.home.page || 0, pages - 1);
+  const shown = list.slice(state.home.page * PAGE, (state.home.page + 1) * PAGE);
+  box.innerHTML = list.length ? `<div class="recent-list">${shown.map((a) => recentCard(a, seen)).join('')}</div>${pagerHtml(state.home.page, pages, list.length)}`
     : got.length < days.length ? skeleton(4)
       : `<div class="notice"><strong>이 기간에 해당하는 법령 개정이 없습니다.</strong>기간을 늘리거나 위의 단계 버튼에서 「전체」를 눌러 보세요.</div>`;
   drawGradeChips();
@@ -310,8 +314,18 @@ function drawRecent() {
     inWindow.length ? `영향 판정 ${judged}/${inWindow.length}` : '',
     errs.length ? `받지 못한 날 ${errs.length}일(${errs.map(ymdDot).join(', ')})` : '',
   ].filter(Boolean).join(' · ');
-  const s2 = loadSeen(); list.forEach((a) => s2.add(a.mst)); saveSeen(s2);
+  const s2 = loadSeen(); shown.forEach((a) => s2.add(a.mst)); saveSeen(s2);
   watchCards();
+}
+const PAGE = 20;
+// 쪽 넘기기: 이전 · 1 2 3 … · 다음 (쪽이 많으면 처음·끝과 현재 쪽 근처만)
+function pagerHtml(cur, pages, total) {
+  if (pages <= 1) return '';
+  const nums = [...new Set([0, pages - 1, cur - 1, cur, cur + 1].filter((i) => i >= 0 && i < pages))].sort((a, b) => a - b);
+  const btn = (i, label, extra = '') => `<button class="btn small" data-act="page" data-v="${i}" ${extra}>${label}</button>`;
+  let html = '', last = -1;
+  for (const i of nums) { if (i - last > 1) html += '<span class="t3">…</span>'; html += btn(i, i + 1, i === cur ? 'aria-current="page" disabled' : ''); last = i; }
+  return `<nav class="pager" aria-label="쪽 넘기기">${btn(cur - 1, '이전', cur === 0 ? 'disabled' : '')}${html}${btn(cur + 1, '다음', cur === pages - 1 ? 'disabled' : '')}<span class="t3">${total}건 중 ${cur * PAGE + 1}~${Math.min(total, (cur + 1) * PAGE)}</span></nav>`;
 }
 // 단계 버튼: 판정이 끝난 개정 수를 단계별로 센다
 function drawGradeChips() {
@@ -629,7 +643,8 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
-  if (act === 'grade') { state.home.grade = b.dataset.v; drawRecent(); }
+  if (act === 'grade') { state.home.grade = b.dataset.v; state.home.page = 0; drawRecent(); }
+  if (act === 'page') { state.home.page = Number(b.dataset.v); drawRecent(); document.getElementById('recent-list')?.scrollIntoView({ block: 'start' }); }
   if (act === 'case-ai') runCaseAI(b.dataset.scene, b.dataset.item, !!b.dataset.refresh);
   if (act === 'law-ai') runLawAI(b.dataset.mst, b.dataset.ord, !!b.dataset.refresh);
   if (act === 'pick-ord') { state.pick[b.dataset.mst] = b.dataset.ord; drawLawAI(state.detail[b.dataset.mst]); }
@@ -646,11 +661,11 @@ document.addEventListener('click', async (e) => {
   if (act === 'export') exportBoard();
 });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'h-q') { state.home.q = e.target.value; drawRecent(); }
+  if (e.target.id === 'h-q') { state.home.q = e.target.value; state.home.page = 0; drawRecent(); }
 });
 document.addEventListener('change', async (e) => {
   const t = e.target;
-  if (t.id === 'h-days') { state.home.days = Number(t.value); loadRecent(); return; }
+  if (t.id === 'h-days') { state.home.days = Number(t.value); state.home.page = 0; loadRecent(); return; }
   if (t.id === 'import-file') {
     try {
       const j = JSON.parse(await t.files[0].text());

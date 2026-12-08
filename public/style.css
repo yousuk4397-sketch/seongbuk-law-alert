@@ -224,3 +224,9 @@ input.small-input { width: 200px; height: 38px; font-size: 14px; }
 .grade-chips .chip b { margin-left: 4px; }
 .chip.c-must:not([aria-pressed="true"]) { border-color: #EFA19F; color: #B4231F; }
 .chip.c-review:not([aria-pressed="true"]) { border-color: #F0B66B; color: #9A5300; }
+
+/* 최근 법령 개정 쪽 넘기기 */
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 16px 0 4px; }
+.pager .btn[aria-current="page"] { background: var(--secondary-70); color: #fff; border-color: var(--secondary-70); cursor: default; }
+.pager .btn { min-width: 44px; padding: 0 12px; }
+.pager .t3 { margin-left: 6px; }
