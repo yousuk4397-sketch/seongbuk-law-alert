@@ -148,7 +148,7 @@ const kindOf = (a, prevArt) => {
   return '개정';
 };
 const familyOf = (name) => famKey(name);
-const cap = (t, k = 2500) => clip(t, k);
+const cap = (t, k = 8000) => clip(t, k); // 바뀐 조문 칸(접힘·스크롤 상자)은 긴 조문도 거의 끝까지
 // 조문을 문장으로 나눈다. 「(…을 말한다. 이하 같다)」처럼 괄호 안의 마침표에서는 나누지 않는다.
 export function sentences(text) {
   const out = []; let buf = '';

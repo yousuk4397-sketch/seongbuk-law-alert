@@ -274,3 +274,5 @@ details.draft[open] > summary { margin-bottom: 8px; }
 .legend-list li { line-height: 1.7; margin-bottom: 6px; }
 /* 최근 개정 목록: 「… 이후 법령 변경 N건 …」 안내 줄과 첫 카드 사이 띄우기 */
 #recent-status { margin: 4px 0 14px; }
+/* 맨 위 메뉴가 화면에 붙어 있어서, 쪽을 넘기거나 목차로 이동할 때 첫 줄이 메뉴 밑에 가려지지 않게 */
+html { scroll-padding-top: 76px; }
