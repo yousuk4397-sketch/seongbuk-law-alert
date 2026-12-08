@@ -112,7 +112,8 @@ function draftHtml(r, d) {
 
 /* ---------- 상태 ---------- */
 const state = {
-  scenes: null, // 예시 사례 4개(/api/cases?all=1)
+  scenes: null, // 예전 예시 사례(/api/cases?all=1) — 현황판에서만 씀
+  demos: null, // 시연 사례(/api/alert?demos=1)
   compare: {}, // 예시 사례 신구 비교 결과
   analysis: {}, // 예시 사례 AI 검토 결과
   alerts: null, alertsDays: 0, // 최근 개정 목록
@@ -130,6 +131,11 @@ const SEEN = 'seongbuk-inbox-seen';
 const loadSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN)) || []); } catch { return new Set(); } };
 const saveSeen = (set) => { try { localStorage.setItem(SEEN, JSON.stringify([...set].slice(-500))); } catch { /* 저장이 막혀 있으면 넘어간다 */ } };
 
+async function loadDemos() {
+  if (!state.demos) state.demos = (await api('/api/alert?demos=1')).demos;
+  return state.demos;
+}
+const DEMO_OPEN = 'seongbuk-demo-open';
 async function loadScenes() {
   if (!state.scenes) state.scenes = (await api('/api/cases?all=1')).scenes;
   return state.scenes;
@@ -185,8 +191,10 @@ async function renderHome() {
   view.innerHTML = `
     <h2>법령이 바뀌면, 고칠 성북구 조례를 찾아 드립니다</h2>
     <p class="lede">법령 개정을 고르면 ① 무엇이 바뀌었는지 ② 어느 조례 조문이 영향을 받는지 ③ 어떻게 고치면 되는지(개정 초안)를 한 화면에서 봅니다.</p>
-    <h3 class="sec-h">예시 사례 <span class="t3">처음이면 여기서 시작하세요</span></h3>
-    <div class="case-grid" id="case-grid">${skeleton(4)}</div>
+    <details class="demo-box" id="demo-box"${(() => { try { return localStorage.getItem(DEMO_OPEN) === '0' ? '' : ' open'; } catch { return ' open'; } })()}>
+      <summary><span class="sec-h-in">시연 사례</span> <span class="t3">실제로 법령이 바뀌어 성북구 조례를 고쳐야 했던 일</span></summary>
+      <div class="case-grid" id="case-grid">${skeleton(2)}</div>
+    </details>
     <h3 class="sec-h" id="recent">최근 법령 개정 <span class="t3">법제처에서 매일 확인</span></h3>
     <p class="t2 tight">성북구 조례가 인용하는 법령 550여 개와 그 시행령 · 시행규칙이 바뀌면 여기에 나타납니다.</p>
     <div class="filters">
@@ -196,14 +204,23 @@ async function renderHome() {
     <div class="chips grade-chips" id="grade-chips" role="group" aria-label="중요도"></div>
     <p class="t3" id="recent-status" aria-live="polite"></p>
     <div id="recent-list">${skeleton(4)}</div>`;
+  document.getElementById('demo-box')?.addEventListener('toggle', (e) => { try { localStorage.setItem(DEMO_OPEN, e.target.open ? '1' : '0'); } catch { /* 저장이 막혀 있으면 넘어간다 */ } });
   try {
-    const scenes = await loadScenes();
+    const demos = await loadDemos();
     const grid = document.getElementById('case-grid');
-    if (grid) grid.innerHTML = scenes.map(caseCard).join('');
-  } catch (e) { document.getElementById('case-grid').innerHTML = `<div class="notice danger"><strong>예시 사례를 불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
+    if (grid) grid.innerHTML = demos.map(demoCard).join('');
+  } catch (e) { const g = document.getElementById('case-grid'); if (g) g.innerHTML = `<div class="notice danger"><strong>시연 사례를 불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
   loadRecent();
 }
 
+function demoCard(d) {
+  return `<a class="case-card" href="#demo/${esc(d.id)}">
+    <div class="case-top">${badge('must')}<span class="t3">시연 · ${esc(d.year)}</span></div>
+    <span class="case-title">${esc(d.title)}</span>
+    <span class="case-line">${esc(d.line)}</span>
+    <span class="case-meta">${esc(d.laws)} → ${esc(d.ord)}</span>
+  </a>`;
+}
 function caseCard(s) {
   const c = s.card || {};
   const v = s.items[0]?.verdictBadge;
@@ -463,14 +480,19 @@ async function runLive(btn) {
 }
 
 /* ========== 검토 화면: 최근 개정(법제처 실시간) ========== */
-async function renderLaw(mst, name = '') {
+// demoId: 시연 사례(같은 법령 판이라도 조례를 고치기 전 판으로 본다 → 따로 기억)
+async function renderLaw(mst, name = '', demoId = '') {
   if (name) state.lawName[mst] = name;
   name = name || state.lawName[mst] || '';
+  const key = demoId ? `${mst}@${demoId}` : mst;
+  const where = demoId ? `#demo/${demoId}` : `#law/${mst}`;
   view.innerHTML = `${back}${skeleton(6)}`;
   let d;
-  try { d = state.detail[mst] || (state.detail[mst] = await api(`/api/alert?mst=${encodeURIComponent(mst)}${name ? `&name=${encodeURIComponent(name)}` : ''}`, { signal: AbortSignal.timeout(90000) })); } catch (e) { d = { error: e.message }; }
-  if (!here(`#law/${mst}`)) return;
-  if (d.error) { delete state.detail[mst]; view.innerHTML = `${back}<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(d.error)}</div>`; return; }
+  try { d = state.detail[key] || (state.detail[key] = await api(`/api/alert?mst=${encodeURIComponent(mst)}${name ? `&name=${encodeURIComponent(name)}` : ''}${demoId ? `&demo=${encodeURIComponent(demoId)}` : ''}`, { signal: AbortSignal.timeout(90000) })); } catch (e) { d = { error: e.message }; }
+  if (!here(where)) return;
+  if (d.error) { delete state.detail[key]; view.innerHTML = `${back}<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(d.error)}</div>`; return; }
+  d.key = key; d.where = where; d.demoId = demoId;
+  const demo = d.demo;
   const l = recentLine(d);
   const changed = d.changed.length
     ? `${legend}${d.changed.map((c) => `<details class="more slim"><summary>${esc(c.article)}${c.title ? `(${esc(c.title)})` : ''} ${tag(c.kind)}${c.movedFrom ? ` ${tag(`${c.movedFrom}에서 옮겨 옴`)}` : ''}</summary>${c.diff ? `<div class="cols"><div><p class="col-h">바뀌기 전</p><div class="law-text">${segHtml(c.diff.before) || '(없음)'}</div></div><div><p class="col-h">바뀐 후</p><div class="law-text">${segHtml(c.diff.after)}</div></div></div>` : '<p class="t3">조문이 많아 비교는 법제처 원문에서 보세요.</p>'}</details>`).join('')}`
@@ -484,10 +506,11 @@ async function renderLaw(mst, name = '') {
   const reason = first.length > 220 ? `${first.slice(0, 220)}…` : first;
   view.innerHTML = `${back}
     <div class="page-head">
-      <div class="case-top">${badge(l.kind)}${d.upcoming ? tag('시행 예정') : ''}<span class="t3">최근 법령 개정 · 법제처 실시간</span></div>
+      <div class="case-top">${badge(l.kind)}${d.upcoming ? tag('시행 예정') : ''}<span class="t3">${demo ? `시연 사례 · ${esc(demo.state)}` : '최근 법령 개정 · 법제처 실시간'}</span></div>
       <h2>${esc(d.name)} <span class="h-sub">${esc(d.kind)} 제${esc(String(d.promulgationNo).replace(/^0+/, ''))}호</span></h2>
-      <p class="lede">${esc(l.text)}</p>
+      <p class="lede">${esc(demo ? demo.line : l.text)}</p>
     </div>
+    ${demo ? `<div class="notice"><strong>시연 사례입니다</strong>법제처의 실제 법령 판과 성북구 조례(${esc(demo.state)})로, 최근 개정 알림과 똑같은 방식으로 검토합니다. 결과는 아래 ①~③에서 보고, 성북구가 실제로 어떻게 했는지는 맨 아래에 있습니다.</div>` : ''}
     ${stepBlock(1, '무엇이 바뀌었나', `
       <p class="law-name">${tag(d.changeType)} <span class="t3">공포 ${esc(d.promulgated)} · 시행 ${esc(d.enforced)} · 바뀐 조문 ${d.changed.length}개</span></p>
       ${reason ? `<p><span class="q-k">개정 이유</span>${esc(reason)}</p>` : ''}
@@ -496,6 +519,7 @@ async function renderLaw(mst, name = '') {
       ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p><div class="table-wrap"><table class="plain2"><thead><tr><th>성북구 조례</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
       ${deleg}`)}
     ${stepBlock(3, '어떻게 고치나', '<div id="ai-box"></div>', 'step3')}
+    ${demo ? `<div class="callout"><span class="q-k">실제로는</span>${esc(demo.actual)} <a href="${esc(demo.actualLink)}" target="_blank" rel="noopener">조례 원문</a></div>` : ''}
     ${techHtml([`<p class="kv"><b>법제처 원문</b> <a href="${esc(d.link)}" target="_blank" rel="noopener">이번 판</a> · <a href="${esc(d.prevLink)}" target="_blank" rel="noopener">앞 판(${esc(d.prevLabel)})</a></p>`,
       d.reason ? `<details class="more slim"><summary>개정 이유 전문</summary><p class="pre">${esc(d.reason)}</p></details>` : '',
       d.related.length ? `<p class="kv"><b>이 법령을 인용하는 성북구 조례</b> ${d.related.map((r) => `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(short(r.name))}</a>`).join(', ')}</p>` : '',
@@ -508,29 +532,30 @@ function drawLawAI(d) {
   if (!box) return;
   const targets = d.targets || [];
   if (!targets.length) { box.innerHTML = '<p class="t2">성북구 조례에 영향이 없어 고칠 초안을 만들지 않습니다.</p>'; return; }
-  const pick = state.pick[d.mst] || targets[0].mst;
-  const key = `${d.mst}|${pick}`;
+  const pick = state.pick[d.key] || targets[0].mst;
+  const key = `${d.key}|${pick}`;
   const r = state.review[key];
   const tag = (t) => (STATUS[t.grade] ? ` · ${STATUS[t.grade][0]}` : '');
-  const chooser = targets.length > 1 ? `<div class="chips" role="group" aria-label="조례 고르기">${targets.map((t) => `<button class="chip" data-act="pick-ord" data-mst="${esc(d.mst)}" data-ord="${esc(t.mst)}" aria-pressed="${t.mst === pick}">${esc(short(t.name))}${esc(tag(t))}</button>`).join('')}</div>` : `<p class="law-name"><strong>${esc(short(targets[0].name))}</strong></p>`;
+  const chooser = targets.length > 1 ? `<div class="chips" role="group" aria-label="조례 고르기">${targets.map((t) => `<button class="chip" data-act="pick-ord" data-mst="${esc(d.key)}" data-ord="${esc(t.mst)}" aria-pressed="${t.mst === pick}">${esc(short(t.name))}${esc(tag(t))}</button>`).join('')}</div>` : `<p class="law-name"><strong>${esc(short(targets[0].name))}</strong></p>`;
   const light = ['minor', 'none'].includes((targets.find((t) => t.mst === pick) || {}).grade);
-  const again = `<button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-ord="${esc(pick)}" data-refresh="1">다시 검토</button>`;
+  const again = `<button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-demo="${esc(d.demoId || '')}" data-ord="${esc(pick)}" data-refresh="1">다시 검토</button>`;
   let body;
   if (state.reviewing.has(key)) body = waitHtml('법제처에서 개정 전후 조문과 현행 조례를 받아 대조하고 개정 초안을 만듭니다.');
-  else if (!r && light) body = `<p class="t2"><b>초안이 필요 없어 보입니다.</b> 이 조례가 인용한 조문은 문구만 바뀌었거나 그대로여서, 조례를 고칠 일은 없을 것으로 판정했습니다.</p><button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-ord="${esc(pick)}">그래도 AI로 확인하기</button>`;
-  else if (!r) body = `<p class="t2">조례를 고르고 버튼을 누르면 AI가 고칠 조문과 개정 초안(신구조문대비표)을 만듭니다. 서버의 판정 결과를 함께 넘기고, AI 초안은 서버가 다시 검사합니다.</p><button class="btn primary" data-act="law-ai" data-mst="${esc(d.mst)}" data-ord="${esc(pick)}">AI로 조문 대조 · 초안 만들기</button>`;
+  else if (!r && light) body = `<p class="t2"><b>초안이 필요 없어 보입니다.</b> 이 조례가 인용한 조문은 문구만 바뀌었거나 그대로여서, 조례를 고칠 일은 없을 것으로 판정했습니다.</p><button class="btn small" data-act="law-ai" data-mst="${esc(d.mst)}" data-demo="${esc(d.demoId || '')}" data-ord="${esc(pick)}">그래도 AI로 확인하기</button>`;
+  else if (!r) body = `<p class="t2">조례를 고르고 버튼을 누르면 AI가 고칠 조문과 개정 초안(신구조문대비표)을 만듭니다. 서버의 판정 결과를 함께 넘기고, AI 초안은 서버가 다시 검사합니다.</p><button class="btn primary" data-act="law-ai" data-mst="${esc(d.mst)}" data-demo="${esc(d.demoId || '')}" data-ord="${esc(pick)}">AI로 조문 대조 · 초안 만들기</button>`;
   else body = aiResultHtml(r, `law:${key}`, again);
   box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}`;
   const tech = document.getElementById('ai-tech');
   if (tech) tech.innerHTML = r ? `${attemptsHtml(r)}${sourcesHtml(r.sources, 'AI에게 넘긴 조문')}` : '';
 }
-async function runLawAI(mst, ord, refresh) {
-  const key = `${mst}|${ord}`;
+async function runLawAI(mst, ord, refresh, demoId = '') {
+  const dk = demoId ? `${mst}@${demoId}` : mst;
+  const key = `${dk}|${ord}`;
   if (state.reviewing.has(key)) return;
   state.reviewing.add(key); if (refresh) delete state.review[key];
-  const redraw = () => { if (here(`#law/${mst}`) && state.detail[mst]) drawLawAI(state.detail[mst]); };
+  const redraw = () => { const d = state.detail[dk]; if (d && here(d.where || `#law/${mst}`)) drawLawAI(d); };
   redraw();
-  try { state.review[key] = await post('/api/alert-review', { mst, ordinance: ord, refresh, name: state.lawName[mst] || state.detail[mst]?.name || '' }); } catch (e) { state.review[key] = { error: e.message }; }
+  try { state.review[key] = await post('/api/alert-review', { mst, ordinance: ord, refresh, name: state.lawName[mst] || state.detail[dk]?.name || '', ...(demoId ? { demo: demoId } : {}) }); } catch (e) { state.review[key] = { error: e.message }; }
   state.reviewing.delete(key);
   redraw();
 }
@@ -596,7 +621,7 @@ function renderHelp() {
     <h2>사용 방법</h2>
     <p class="lede">법령이 바뀌면, 고쳐야 할 수 있는 성북구 조례 조문과 개정 초안을 알려 줍니다.</p>
     <ol class="how">
-      <li><span class="step-n" aria-hidden="true">1</span><div><b>검토 목록에서 개정을 고릅니다.</b><br>처음이면 「예시 사례」, 실제로 쓸 때는 「최근 법령 개정」(법제처에서 바로 확인)을 고릅니다.</div></li>
+      <li><span class="step-n" aria-hidden="true">1</span><div><b>검토 목록에서 개정을 고릅니다.</b><br>처음이면 「시연 사례」, 실제로 쓸 때는 「최근 법령 개정」(법제처에서 바로 확인)을 고릅니다.</div></li>
       <li><span class="step-n" aria-hidden="true">2</span><div><b>검토 화면을 위에서 아래로 읽습니다.</b><br>① 무엇이 바뀌었나 → ② 어느 조례 조문이 영향받나 → ③ 어떻게 고치나</div></li>
       <li><span class="step-n" aria-hidden="true">3</span><div><b>「AI로 조문 대조 · 초안 만들기」를 누릅니다.</b><br>30~60초 뒤 고칠 조문과 개정 초안이 나옵니다. 신구조문대비표를 복사해 한글 문서에 붙여 넣거나 Word로 내려받습니다.</div></li>
       <li><span class="step-n" aria-hidden="true">4</span><div><b>현황판에 진행 상황을 적습니다.</b><br>진행 상태 · 담당자 · 기한 · 메모</div></li>
@@ -626,6 +651,9 @@ async function route() {
   let m;
   if ((m = h.match(/^#case\/([^/]+)(?:\/(.+))?/))) await renderCase(decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]));
   else if ((m = h.match(/^#law\/(\d+)(?:\/(.+))?/))) await renderLaw(m[1], m[2] ? decodeURIComponent(m[2]) : '');
+  else if ((m = h.match(/^#demo\/([\w-]+)/))) {
+    try { const d = (await loadDemos()).find((x) => x.id === m[1]); if (d) await renderLaw(d.lawMst, d.lawName, d.id); else location.replace('#/'); } catch (e) { view.innerHTML = `${back}<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
+  }
   else if (h.startsWith('#board')) await renderBoard();
   else if (h.startsWith('#help')) renderHelp();
   else await renderHome();
@@ -646,7 +674,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'grade') { state.home.grade = b.dataset.v; state.home.page = 0; drawRecent(); }
   if (act === 'page') { state.home.page = Number(b.dataset.v); drawRecent(); document.getElementById('recent-list')?.scrollIntoView({ block: 'start' }); }
   if (act === 'case-ai') runCaseAI(b.dataset.scene, b.dataset.item, !!b.dataset.refresh);
-  if (act === 'law-ai') runLawAI(b.dataset.mst, b.dataset.ord, !!b.dataset.refresh);
+  if (act === 'law-ai') runLawAI(b.dataset.mst, b.dataset.ord, !!b.dataset.refresh, b.dataset.demo || '');
   if (act === 'pick-ord') { state.pick[b.dataset.mst] = b.dataset.ord; drawLawAI(state.detail[b.dataset.mst]); }
   if (act === 'live') runLive(b);
   if (act === 'copy-table' || act === 'word') {

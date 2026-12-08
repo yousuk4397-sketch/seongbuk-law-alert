@@ -4,7 +4,7 @@ import { askAI } from './_ai.js';
 import { SYSTEM, VERDICTS, shapeProblem, cleanDrafts } from './_review.js';
 import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { alertDetail } from './_alerts.js';
-import { currentIndex } from './_ordindex.js';
+import { currentIndex, indexOne } from './_ordindex.js';
 import { getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { loadAnswer, saveAnswer, storageKind } from './_store.js';
 
@@ -42,17 +42,17 @@ function pickLawArticles(detail, impacts, entry) {
   return want.slice(0, MAX_LAW_ARTS);
 }
 
-export async function reviewAlert(mst, ordMst, { refresh = false, name = '' } = {}) {
-  const saveKey = `alert/${mst}/${ordMst}/v4`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
+export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
+  const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
   if (!refresh) {
     const kept = await loadAnswer(saveKey);
     if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
   }
 
-  const detail = await alertDetail(mst, name);
+  const detail = await alertDetail(mst, name, demo);
   if (detail.error) return { error: detail.error };
-  const idx = await currentIndex(12);
-  const entry = idx.ordinances.find((o) => o.mst === String(ordMst));
+  // 시연 사례는 고치기 전 판의 조례를 본다
+  const entry = demo ? await indexOne({ mst: demo.ordMst, name: demo.ord }) : (await currentIndex(12)).ordinances.find((o) => o.mst === String(ordMst));
   if (!entry) return { error: '감시 법령을 인용하는 성북구 조례가 아닙니다.' };
 
   const impacts = detail.impacts.filter((x) => x.ordinance.mst === String(ordMst));

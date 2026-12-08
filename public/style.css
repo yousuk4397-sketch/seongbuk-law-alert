@@ -230,3 +230,12 @@ input.small-input { width: 200px; height: 38px; font-size: 14px; }
 .pager .btn[aria-current="page"] { background: var(--secondary-70); color: #fff; border-color: var(--secondary-70); cursor: default; }
 .pager .btn { min-width: 44px; padding: 0 12px; }
 .pager .t3 { margin-left: 6px; }
+
+/* 첫 화면 「시연 사례」: 접고 펼친다 */
+.demo-box { margin: 28px 0 8px; }
+.demo-box > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 0; }
+.demo-box > summary::-webkit-details-marker { display: none; }
+.demo-box > summary::before { content: "▸"; color: var(--fg-3); width: 1em; transition: transform .15s; }
+.demo-box[open] > summary::before { transform: rotate(90deg); }
+.demo-box .sec-h-in { font-size: 22px; font-weight: 700; color: var(--fg-1); }
+.demo-box .case-grid { margin-top: 10px; }
