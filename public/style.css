@@ -235,7 +235,8 @@ input.small-input { width: 200px; height: 38px; font-size: 14px; }
 .demo-box { margin: 28px 0 8px; }
 .demo-box > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 0; }
 .demo-box > summary::-webkit-details-marker { display: none; }
-.demo-box > summary::before { content: "▸"; color: var(--fg-3); width: 1em; transition: transform .15s; }
-.demo-box[open] > summary::before { transform: rotate(90deg); }
+.demo-box > summary::after { content: "펼치기 ▾"; margin-left: auto; font-size: 14px; font-weight: 600; color: var(--primary-60); border: 1px solid var(--gray-30); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+.demo-box[open] > summary::after { content: "접기 ▴"; }
+.demo-box > summary:hover::after { background: var(--primary-10); }
 .demo-box .sec-h-in { font-size: 22px; font-weight: 700; color: var(--fg-1); }
 .demo-box .case-grid { margin-top: 10px; }
