@@ -14,6 +14,18 @@ const skeleton = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="ske
 const tag = (t) => `<span class="tag">${esc(t)}</span>`;
 const fmtAt = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { hour12: false }); };
 const short = (t) => String(t || '').replace(/^서울특별시 성북구 /, '');
+// 신구조문대비표 칸: 「1. … 2. … 3. …」「가. … 나. …」처럼 한 줄로 이어 붙은 호·목을 줄을 나눠 보여 준다(날짜 「2026. 12.」는 그대로).
+const itemLines = (t) => String(t ?? '').replace(/(?<!\d\.)[ \t]+(?=(?:\d{1,2}|[가-하])\.\s)/g, '\n');
+// 긴 글 줄이기: 낱말(띄어쓰기) 중간을 자르지 않고, 가능하면 「…하고,」「…하며,」 같은 구절 끝에서 끊는다(서버 _util.js clip 과 같음).
+function clip(text, k) {
+  const s = String(text ?? '');
+  if (s.length <= k) return s;
+  let t = s.slice(0, k + 1);
+  const clause = [...t.matchAll(/[가-힣](?:고|며|여|서|면|나|데),\s/g)].pop();
+  if (clause && clause.index > k * 0.6) t = t.slice(0, clause.index + 2);
+  else { const i = t.lastIndexOf(' '); t = i > k * 0.6 ? t.slice(0, i) : s.slice(0, k); }
+  return `${t.replace(/[\s,·ㆍ(「『[‘“]+$/u, '')}…`;
+}
 const here = (prefix) => location.hash.startsWith(prefix);
 
 /* ---------- 판정 표시: 세 가지 색으로만 ---------- */
@@ -65,10 +77,10 @@ function markChanges(cur, pro) {
 function compareTable(d) {
   const cell = 'border:1px solid #000;padding:6px 8px;vertical-align:top;width:50%';
   const head = `<tr><th style="${cell};text-align:center;background:#F2F2F2">현행</th><th style="${cell};text-align:center;background:#F2F2F2">개정안</th></tr>`;
-  const rows = (d.table || []).map((t) => { const x = markChanges(t.current, t.proposed); return `<tr><td style="${cell}">${x.cur}</td><td style="${cell}">${x.pro}</td></tr>`; }).join('');
+  const rows = (d.table || []).map((t) => { const x = markChanges(itemLines(t.current), itemLines(t.proposed)); return `<tr><td style="${cell}">${x.cur.replace(/\n/g, '<br>')}</td><td style="${cell}">${x.pro.replace(/\n/g, '<br>')}</td></tr>`; }).join('');
   const html = `<table style="border-collapse:collapse;width:100%;font-family:'Malgun Gothic',sans-serif;font-size:11pt">${head}${rows}</table>`;
   const q = (v) => { const t = String(v ?? ''); return /[\t\n"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const text = ['현행\t개정안', ...(d.table || []).map((t) => `${q(t.current)}\t${q(t.proposed)}`)].join('\r\n');
+  const text = ['현행\t개정안', ...(d.table || []).map((t) => `${q(itemLines(t.current))}\t${q(itemLines(t.proposed))}`)].join('\r\n');
   return { html, text };
 }
 async function copyRich(html, text) {
@@ -154,7 +166,7 @@ function aiResultHtml(r, key, again) {
   const drafts = (a.drafts || []).map((d, n) => `<details class="draft fold"${n === 0 ? ' open' : ''}>
       <summary class="draft-head"><h4>${esc(d.title)}</h4></summary>
       <p class="pos">${esc(d.position)}</p>
-      <div class="table-wrap"><table class="cmp"><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody>${(d.table || []).map((t) => { const x = markChanges(t.current, t.proposed); return `<tr><td class="pre">${x.cur}</td><td class="pre">${x.pro}</td></tr>`; }).join('')}</tbody></table></div>
+      <div class="table-wrap"><table class="cmp"><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody>${(d.table || []).map((t) => { const x = markChanges(itemLines(t.current), itemLines(t.proposed)); return `<tr><td class="pre">${x.cur}</td><td class="pre">${x.pro}</td></tr>`; }).join('')}</tbody></table></div>
       <div class="actions tight"><button class="btn small" data-act="copy-table" data-key="${esc(key)}" data-n="${n}">신구조문대비표 복사</button><button class="btn small" data-act="word" data-key="${esc(key)}" data-n="${n}">Word로 내려받기</button></div>
       <dl class="short"><dt>개정 이유</dt><dd>${esc(d.reason)}</dd><dt>장단점</dt><dd>${esc(d.tradeoff)}</dd></dl>
       <details class="more"><summary>개정 문안 전체</summary><div class="law-text">${esc(d.amendment)}</div></details>
@@ -504,11 +516,14 @@ async function renderLaw(mst, name = '', demoId = '') {
   const SHOW = 5;
   const tableOf = (list) => `<div class="table-wrap"><table class="plain2"><thead><tr><th>성북구 조례</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(impRow).join('')}</tbody></table></div>`;
   const rows = d.impacts.length ? tableOf(d.impacts.slice(0, SHOW)) + (d.impacts.length > SHOW ? `<details class="more"><summary>나머지 ${d.impacts.length - SHOW}곳 더 보기</summary>${tableOf(d.impacts.slice(SHOW))}</details>` : '') : '';
-  const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
+  const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b class="nobr">${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b><span class="deleg-s">${esc(x.sentence)}</span></li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
-  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s+/g, ' ').trim();
+  // 「개정이유 및 주요내용」「제정이유」「제·개정이유」 모두 한 덩어리 제목으로 보고 뗀다.
+  const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇?\s*(?:제정|개정|제\s*[·ㆍ]\s*개정|제정\s*[·ㆍ]\s*개정)\s*이유\s*(?:및\s*주요\s*내용\s*)?/, '').replace(/\s+/g, ' ').trim();
   const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
-  const reason = first.length > 220 ? `${first.slice(0, 220)}…` : first;
+  // 길면 구절 끝에서 줄이고, 바로 아래 「이어서 보기」로 나머지를 펼친다(문장 중간에서 끊긴 채 끝나지 않게).
+  const reason = clip(first, 200);
+  const reasonMore = reason !== why ? `<details class="more slim"><summary>개정 이유 전체 보기</summary><p>${esc(why)}</p></details>` : '';
   view.innerHTML = `${back}
     <div class="page-head">
       <div class="case-top">${badge(l.kind)}${d.upcoming ? tag('시행 예정') : ''}<span class="t3">${demo ? `시연 사례 · ${esc(demo.state)}` : '최근 법령 개정 · 법제처 실시간'}</span></div>
@@ -518,7 +533,7 @@ async function renderLaw(mst, name = '', demoId = '') {
     ${demo ? `<div class="notice"><strong>시연 사례입니다</strong>법제처의 실제 법령 판과 성북구 조례(${esc(demo.state)})로, 최근 개정 알림과 똑같은 방식으로 검토합니다. 결과는 아래 ①~③에서 보고, 조례의 현재 상태는 맨 아래에 있습니다.</div>` : ''}
     ${stepBlock(1, '무엇이 바뀌었나', `
       <p class="law-name">${tag(d.changeType)} <span class="t3">공포 ${esc(d.promulgated)} · 시행 ${esc(d.enforced)} · 바뀐 조문 ${d.changed.length}개</span></p>
-      ${reason ? `<p><span class="q-k">개정 이유</span>${esc(reason)}</p>` : ''}
+      ${reason ? `<p class="reason"><span class="q-k">개정 이유</span>${esc(reason)}</p>${reasonMore}` : ''}
       <details class="more"><summary>바뀐 조문 ${d.changed.length}개 보기</summary>${changed}</details>`)}
     ${stepBlock(2, '어느 조례가 영향받나', `
       ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p>${rows}` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
@@ -608,7 +623,7 @@ async function renderBoard() {
     <div class="notice warn"><strong>이 브라우저에만 저장됩니다</strong>다른 담당자와 나누려면 「파일로 내보내기」로 전달하고, 받는 쪽은 「파일 불러오기」를 쓰세요.</div>
     ${boardItems().map((i) => { const b = entry(board, i.id); const id = esc(i.id); return `<div class="card board-card">
       <div class="item-head"><h3><a href="${esc(i.href)}">${esc(i.lawName)}</a></h3><span class="row-chips">${badge(i.grade || 'review')}<span id="prog-${id}">${progChip(b.status)}</span></span></div>
-      <p class="t3">${i.demo ? `${tag('시연 사례')} ` : ''}${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc(i.addedAt)} 담음` : ''}</p>
+      <p class="t3">${i.demo ? `${tag('시연 사례')} ` : ''}${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc((String(i.addedAt).match(/^\d{4}\. \d{1,2}\. \d{1,2}\./) || [i.addedAt])[0])} 담음` : ''}</p>
       <div class="grid-form">
         ${f(id, 'status', '진행 상태', `<select id="status-${id}" data-board="${id}" data-field="status">${STATUSES.map((s) => `<option${s === b.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`)}
         ${f(id, 'owner', '담당자', inp(i.id, b, 'owner', 'text', '이름 또는 부서'))}
@@ -654,7 +669,7 @@ function renderHelp() {
     <h3 class="sec-h">중요도 표시</h3>
     <ul class="plain legend-list">
       <li>${badge('must')} 조례가 가리키는 법령 조문·항이 다른 번호로 옮겨지거나 삭제되어 인용이 틀어졌습니다. 고쳐야 할 가능성이 큽니다.</li>
-      <li>${badge('review')} 인용한 조문 내용이나 금액·기간 기준이 바뀌었거나, 법령이 조례에 맡긴 조문이 생기거나 바뀌었습니다. 해석해서 고칠지 정합니다. 「· 재량」은 법이 「할 수 있다」로 정한 경우입니다.</li>
+      <li>${badge('review')} 인용한 조문 내용이나 금액·기간 기준이 바뀌었거나, 법령이 조례에 맡긴 조문이 생기거나 바뀌었습니다. 해석해서 고칠지 정합니다. AI 답에 「재량」이 함께 붙으면, 법이 「할 수 있다」로 정해 고칠지를 구가 판단하는 경우입니다.</li>
       <li>${badge('minor')} 인용한 조문의 표현만 조금 바뀌었습니다(용어·부처 이름 등).</li>
       <li>${badge('none')} 바뀐 조문을 가리키는 성북구 조례가 없거나, 조례가 이미 맞습니다.</li>
     </ul>
@@ -740,7 +755,7 @@ document.addEventListener('change', async (e) => {
   const id = bt.dataset.board, field = bt.dataset.field;
   const board = loadBoard(); const cur = entry(board, id);
   if (cur[field] === bt.value) return;
-  const show = (v) => (v === '' ? '(비어 있음)' : v.length > 40 ? `${v.slice(0, 40)}…` : v);
+  const show = (v) => (v === '' ? '(비어 있음)' : clip(v, 40));
   cur.history = [...cur.history, { at: fmtNow(), text: `${FIELD_LABEL[field]}: ${show(cur[field])} → ${show(bt.value)}` }];
   cur[field] = bt.value;
   board[id] = cur; saveBoard(board);
@@ -755,10 +770,15 @@ document.addEventListener('change', async (e) => {
 
 // 화면에 보이는 글에서 「…」 바로 뒤 조사(를·로·은 등)가 다음 줄 맨 앞에 홀로 남지 않게 붙여 둔다(보이지 않는 글자 U+2060).
 // 복사·Word 내려받기 글은 화면이 아니라 원래 문자열로 만들므로 영향이 없다.
-const GLUE = /([」』)\]])(?=[가-힣])/g;
+const GLUE = /([」』)\]”])(?=[가-힣])/g;
+const NEST = /「(「[^「」]+」[^「」]*)」/g;
 function glue(root) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    // AI 글의 「「산림보호법」 제45조의9」처럼 겹친 낫표는 개정문 관례대로 “「산림보호법」 제45조의9”로 보여 준다
+    if (NEST.test(n.data)) { NEST.lastIndex = 0; n.data = n.data.replace(NEST, '“$1”'); }
+    if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
+  }
 }
 new MutationObserver((list) => { for (const m of list) m.addedNodes.forEach((n) => { if (n.nodeType === 1) glue(n); else if (n.nodeType === 3) glue(n.parentNode); }); })
   .observe(view, { childList: true, subtree: true });

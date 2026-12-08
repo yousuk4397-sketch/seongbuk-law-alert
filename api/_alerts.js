@@ -1,5 +1,6 @@
 // 알림: 감시 법령(폐기물관리법·지방세기본법·지방세법과 시행령·시행규칙)의 새 판을 찾고,
 // 이번 판에서 바뀐 조문을 성북구 조례가 인용하고 있는지 서버 규칙으로 판정한다(AI를 쓰지 않는다).
+import { clip } from './_util.js';
 import { WATCH, FIELDS, fieldOf, listVersions, listChangesByDate, getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
 import { currentIndex, loadIndex, indexOne } from './_ordindex.js';
 import { judge, similarity, hoText, amountShift, shiftText, gradeOf, GRADE_RANK, amounts } from './_citecheck.js';
@@ -7,7 +8,7 @@ import { diffSegments } from './_diff.js';
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''); // 한국 시각 날짜
-const short = (t, k = 160) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return s.length > k ? `${s.slice(0, k)}…` : s; };
+const short = (t, k = 160) => { const s = String(t || '').replace(/\s*<\s*(?:개정|신설)[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return clip(s, k); };
 const daysAgo = (n) => { const d = new Date(Date.now() + 9 * 3600e3 - n * 86400e3); return d.toISOString().slice(0, 10).replace(/-/g, ''); };
 
 // 판 목록은 한 시간 동안 기억한다(함수가 살아 있는 동안)
@@ -147,7 +148,21 @@ const kindOf = (a, prevArt) => {
   return '개정';
 };
 const familyOf = (name) => famKey(name);
-const cap = (t, k = 2500) => (t.length > k ? `${t.slice(0, k)}…` : t);
+const cap = (t, k = 8000) => clip(t, k); // 바뀐 조문 칸(접힘·스크롤 상자)은 긴 조문도 거의 끝까지
+// 조문을 문장으로 나눈다. 「(…을 말한다. 이하 같다)」처럼 괄호 안의 마침표에서는 나누지 않는다.
+export function sentences(text) {
+  const out = []; let buf = '';
+  for (const part of String(text || '').split(/(\n|(?<=[다지]\.)\s)/)) {
+    if (part === '\n' && !/\([^)]*$/.test(buf)) { if (buf.trim()) out.push(buf.trim()); buf = ''; continue; }
+    buf += part;
+    if (/(?<=[다지]\.)$/.test(buf) || /^\s$/.test(part)) {
+      const open = (buf.match(/\(/g) || []).length, close = (buf.match(/\)/g) || []).length;
+      if (open <= close && /[다지]\.\s?$/.test(buf)) { out.push(buf.trim()); buf = ''; }
+    }
+  }
+  if (buf.trim()) out.push(buf.trim());
+  return out;
+}
 
 // demo: 시연 사례(_demos.js). 그 조례를 고치기 전 판으로 바꿔 끼우고, 그 조례만 본다.
 const DELEG = /조례로\s*(?:달리\s*)?정하/;
@@ -185,8 +200,8 @@ async function figureConflicts(v, changed, oldBy, ordinances, impacts) {
           status: discretionary ? '인용하지 않은 조문에 개정 전 기준' : '법과 다른 기준이 조례에 남음',
           level: 'warn', shift: true,
           suggestion: `${shiftText({ old, new: s.now }).replace(/ 조례 반영 검토$/, '')} ${discretionary ? '법이 「할 수 있다」로 정한 기준이므로 반영할지 검토' : '법이 정한 기준과 달라 정비 검토'}`,
-          before: { label: `개정 전 ${s.article} 제${s.para}항`, text: short(s.before, 220) },
-          after: { label: `개정 후 ${s.article} 제${s.para}항`, text: short(s.after, 220) },
+          before: { label: `개정 전 ${s.article} 제${s.para}항`, text: short(s.before, 1500) },
+          after: { label: `개정 후 ${s.article} 제${s.para}항`, text: short(s.after, 1500) },
         };
         out.push({
           ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
@@ -258,9 +273,9 @@ export async function alertDetail(mst, name = '', demo = null) {
               : j.level === 'warn' ? `인용한 제${c.para}항의 내용이 바뀌었습니다. 조례 문맥과 맞는지 검토` : `제${c.para}항 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인`,
           };
         }
-        r.before = { label: `개정 전 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(bp[c.para], c.ho), 220) || '(없음)' };
-        r.after = { label: `개정 후 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(ap[c.para], c.ho), 220) || '(없음)' };
-        if (r.movedTo) r.moved = { label: `개정 후 ${c.article} 제${r.movedTo}항`, text: short(ap[r.movedTo]) };
+        r.before = { label: `개정 전 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(bp[c.para], c.ho), 1500) || '(없음)' };
+        r.after = { label: `개정 후 ${c.article} 제${c.para}항${c.ho || ''}`, text: short(hoText(ap[c.para], c.ho), 1500) || '(없음)' };
+        if (r.movedTo) r.moved = { label: `개정 후 ${c.article} 제${r.movedTo}항`, text: short(ap[r.movedTo], 1500) };
       } else {
         if (!nowArt || /삭제/.test(nowArt.text.slice(0, 40)) && nowArt.text.length < 60) {
           r = { status: '인용한 조가 삭제됨', level: 'warn', suggestion: `인용한 「${c.article}」이 삭제되었습니다. 근거 조문을 다시 찾아 정비 검토` };
@@ -273,8 +288,8 @@ export async function alertDetail(mst, name = '', demo = null) {
               ? { same, status: '인용한 조 문구 일부 바뀜', level: 'check', suggestion: `인용한 「${c.article}」의 문구가 일부 바뀌었습니다. 인용 취지가 그대로인지 확인` }
               : { status: '인용한 조 내용 크게 바뀜', level: 'warn', suggestion: `인용한 「${c.article}」의 내용이 크게 바뀌었습니다. 조례 문맥과 맞는지 검토` };
         }
-        r.before = { label: `개정 전 ${c.article}`, text: short(before?.text, 220) || '(없음)' };
-        r.after = { label: `개정 후 ${moved || c.article}`, text: short(nowArt?.text, 220) || '(없음)' };
+        r.before = { label: `개정 전 ${c.article}`, text: short(before?.text, 1500) || '(없음)' };
+        r.after = { label: `개정 후 ${moved || c.article}`, text: short(nowArt?.text, 1500) || '(없음)' };
       }
       impacts.push({
         ordinance: { name: o.name, mst: o.mst, link: ordinLink(o.mst), promulgated: dotDate(o.promulgated) },
@@ -294,10 +309,10 @@ export async function alertDetail(mst, name = '', demo = null) {
   const delegations = changed
     .filter((c) => c.kind !== '삭제' && /조례로\s*(?:달리\s*)?정/.test(c.a.text))
     .map((c) => {
-      const sentence = (c.a.text.split(/\n|(?<=[다지]\.)\s/).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
+      const sentence = (sentences(c.a.text).find((s) => /조례로\s*(?:달리\s*)?정/.test(s)) || '').trim(); // 「…까지. 다만, …조례로 정하는…」처럼 단서만
       // 새로 맡긴 조문이거나 내용이 꽤 바뀌었으면 개정 검토, 표현만 조금 바뀌었으면 단순 변경
       const grade = c.kind === '신설' || similarity(c.p?.text || '', c.a.text) < 0.95 ? 'review' : 'minor';
-      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 220), grade };
+      return { article: c.a.no, title: c.a.title, kind: c.kind, sentence: short(sentence, 600), grade };
     });
 
   const MAX_DIFF = 40;
@@ -306,7 +321,7 @@ export async function alertDetail(mst, name = '', demo = null) {
     promulgationNo: v.promulgationNo, promulgated: dotDate(v.promulgated), enforced: dotDate(v.enforced),
     upcoming: v.enforced > today(), changeType: v.changeType, link: lawLink(v.mst), prevLink: lawLink(prev.mst),
     prevLabel: `${prev.kind} 제${prev.promulgationNo}호 (시행 ${dotDate(prev.enforced)})`,
-    reason: short(nw.reason, 600),
+    reason: short(nw.reason, 2000),
     changed: changed.map((c, i) => ({
       article: c.a.no, title: c.a.title, kind: c.kind, movedFrom: c.a.movedFrom || '',
       diff: i < MAX_DIFF ? diffSegments(cap(c.p?.text || ''), cap(c.a.text)) : null,

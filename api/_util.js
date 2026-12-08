@@ -42,3 +42,14 @@ export function getQuery(req) {
 export function keyState(name) {
   return process.env[name] ? '있음' : '비어 있음';
 }
+
+// 긴 글 줄이기: 글자 수 한도에서 낱말(띄어쓰기) 중간을 자르지 않고, 가능하면 「…하고,」「…하며,」 같은 구절 끝에서 끊는다.
+export function clip(text, k) {
+  const s = String(text ?? '');
+  if (s.length <= k) return s;
+  let t = s.slice(0, k + 1);
+  const clause = [...t.matchAll(/[가-힣](?:고|며|여|서|면|나|데),\s/g)].pop();
+  if (clause && clause.index > k * 0.6) t = t.slice(0, clause.index + 2);
+  else { const i = t.lastIndexOf(' '); t = i > k * 0.6 ? t.slice(0, i) : s.slice(0, k); }
+  return `${t.replace(/[\s,·ㆍ(「『[‘“]+$/u, '')}…`;
+}
