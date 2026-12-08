@@ -240,3 +240,11 @@ input.small-input { width: 200px; height: 38px; font-size: 14px; }
 .demo-box > summary:hover::after { background: var(--primary-10); }
 .demo-box .sec-h-in { font-size: 22px; font-weight: 700; color: var(--fg-1); }
 .demo-box .case-grid { margin-top: 10px; }
+
+/* AI 초안: 1안만 펼치고 나머지는 접는다 */
+details.draft > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; }
+details.draft > summary::-webkit-details-marker { display: none; }
+details.draft > summary h4 { margin: 0; flex: 1; }
+details.draft > summary::after { content: "펼치기 ▾"; font-size: 13px; font-weight: 600; color: var(--primary-60); white-space: nowrap; }
+details.draft[open] > summary::after { content: "접기 ▴"; }
+details.draft[open] > summary { margin-bottom: 8px; }

@@ -150,21 +150,22 @@ function aiResultHtml(r, key, again) {
   const a = r.result, c = a.conclusion;
   const demo = r.source !== 'live';
   const rows = (a.comparisons || []).map((x) => `<tr><td><strong>${esc(x.article)}</strong><br><span class="t3">${esc(x.status)}</span></td><td>${esc(x.reason)}</td></tr>`).join('');
-  const drafts = (a.drafts || []).map((d, n) => `<div class="draft">
-      <div class="draft-head"><h4>${esc(d.title)}</h4></div>
+  // 화면이 길어지지 않게: 초안은 1안만 펼치고 나머지는 접는다
+  const drafts = (a.drafts || []).map((d, n) => `<details class="draft fold"${n === 0 ? ' open' : ''}>
+      <summary class="draft-head"><h4>${esc(d.title)}</h4></summary>
       <p class="pos">${esc(d.position)}</p>
       <div class="table-wrap"><table class="cmp"><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody>${(d.table || []).map((t) => { const x = markChanges(t.current, t.proposed); return `<tr><td class="pre">${x.cur}</td><td class="pre">${x.pro}</td></tr>`; }).join('')}</tbody></table></div>
       <div class="actions tight"><button class="btn small" data-act="copy-table" data-key="${esc(key)}" data-n="${n}">신구조문대비표 복사</button><button class="btn small" data-act="word" data-key="${esc(key)}" data-n="${n}">Word로 내려받기</button></div>
       <dl class="short"><dt>개정 이유</dt><dd>${esc(d.reason)}</dd><dt>장단점</dt><dd>${esc(d.tradeoff)}</dd></dl>
       <details class="more"><summary>개정 문안 전체</summary><div class="law-text">${esc(d.amendment)}</div></details>
-    </div>`).join('');
+    </details>`).join('');
   return `<div class="answer">
       <div class="answer-top">${badge(verdictKind(c.verdictLabel || c.verdict), isDiscretion(c.verdictLabel) ? '재량' : '')}<span class="t3">${demo ? '예시 답(AI가 응답하지 않아 미리 만든 답을 보여 줍니다)' : `${esc(r.provider)}가 답함`} · 참고 의견</span></div>
       <p class="answer-target">${esc(c.target)}</p>
       <p class="t2">${esc(c.headline)}</p>
       ${c.delegation ? `<blockquote class="quote"><span class="q-k">법령이 조례에 맡긴 문장 · ${esc(c.delegationArticle || '')}</span>${esc(c.delegation)}</blockquote>` : ''}
     </div>
-    ${rows ? `<h4 class="sub">조례 조문별로 보면</h4><div class="table-wrap"><table class="plain2"><tbody>${rows}</tbody></table></div>` : ''}
+    ${rows ? `<details class="more"><summary>조례 조문별로 보면 (${(a.comparisons || []).length})</summary><div class="table-wrap"><table class="plain2"><tbody>${rows}</tbody></table></div></details>` : ''}
     <h4 class="sub">개정 초안 ${(a.drafts || []).length}안 <span class="t3">참고용 · 최종 결정은 담당자</span></h4>
     ${drafts}
     ${(a.cautions || []).length ? `<details class="more"><summary>담당자가 확인할 점 (${a.cautions.length})</summary><ul class="plain">${a.cautions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
@@ -192,7 +193,7 @@ async function renderHome() {
     <h2>법령이 바뀌면, 고칠 성북구 조례를 찾아 드립니다</h2>
     <p class="lede">법령 개정을 고르면 ① 무엇이 바뀌었는지 ② 어느 조례 조문이 영향을 받는지 ③ 어떻게 고치면 되는지(개정 초안)를 한 화면에서 봅니다.</p>
     <details class="demo-box" id="demo-box"${(() => { try { return localStorage.getItem(DEMO_OPEN) === '0' ? '' : ' open'; } catch { return ' open'; } })()}>
-      <summary><span class="sec-h-in">시연 사례</span> <span class="t3">실제로 법령이 바뀌어 성북구 조례를 고쳐야 했던 일</span></summary>
+      <summary><span class="sec-h-in">시연 사례</span> <span class="t3">최근 실제로 바뀐 법령과 현행 성북구 조례</span></summary>
       <div class="case-grid" id="case-grid">${skeleton(2)}</div>
     </details>
     <h3 class="sec-h" id="recent">최근 법령 개정 <span class="t3">법제처에서 매일 확인</span></h3>
@@ -215,7 +216,7 @@ async function renderHome() {
 
 function demoCard(d) {
   return `<a class="case-card" href="#demo/${esc(d.id)}">
-    <div class="case-top">${badge('must')}<span class="t3">시연 · ${esc(d.year)}</span></div>
+    <div class="case-top">${badge(d.grade || 'must')}<span class="t3">시연 · ${esc(d.year)}</span></div>
     <span class="case-title">${esc(d.title)}</span>
     <span class="case-line">${esc(d.line)}</span>
     <span class="case-meta">${esc(d.laws)} → ${esc(d.ord)}</span>
@@ -497,9 +498,13 @@ async function renderLaw(mst, name = '', demoId = '') {
   const changed = d.changed.length
     ? `${legend}${d.changed.map((c) => `<details class="more slim"><summary>${esc(c.article)}${c.title ? `(${esc(c.title)})` : ''} ${tag(c.kind)}${c.movedFrom ? ` ${tag(`${c.movedFrom}에서 옮겨 옴`)}` : ''}</summary>${c.diff ? `<div class="cols"><div><p class="col-h">바뀌기 전</p><div class="law-text">${segHtml(c.diff.before) || '(없음)'}</div></div><div><p class="col-h">바뀐 후</p><div class="law-text">${segHtml(c.diff.after)}</div></div></div>` : '<p class="t3">조문이 많아 비교는 법제처 원문에서 보세요.</p>'}</details>`).join('')}`
     : '<p class="t3">법제처가 이번 판에서 바뀐 것으로 표시한 조문이 없습니다(제목·부칙만 바뀐 개정일 수 있습니다).</p>';
-  const rows = d.impacts.map((x) => `<tr><td><strong>${esc(short(x.ordinance.name))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(gradeKind(x))}</td><td>${esc(x.suggestion)}
-      <details class="more slim"><summary>조례 문장과 개정 전후</summary><p class="kv"><b>조례</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}${x.after ? `<p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>` : ''}${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)}</p>` : ''}</details></td></tr>`).join('');
-  const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.<ul class="plain">${d.delegations.map((x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`).join('')}</ul></div>` : '';
+  const impRow = (x) => `<tr><td><strong>${esc(short(x.ordinance.name))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(gradeKind(x))}</td><td>${esc(x.suggestion)}
+      <details class="more slim"><summary>조례 문장과 개정 전후</summary><p class="kv"><b>조례</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}${x.after ? `<p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>` : ''}${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)}</p>` : ''}</details></td></tr>`;
+  // 화면이 길어지지 않게: 중요한 것부터 5곳만 보이고 나머지는 접는다(서버가 중요도 순으로 보낸다)
+  const SHOW = 5;
+  const tableOf = (list) => `<div class="table-wrap"><table class="plain2"><thead><tr><th>성북구 조례</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(impRow).join('')}</tbody></table></div>`;
+  const rows = d.impacts.length ? tableOf(d.impacts.slice(0, SHOW)) + (d.impacts.length > SHOW ? `<details class="more"><summary>나머지 ${d.impacts.length - SHOW}곳 더 보기</summary>${tableOf(d.impacts.slice(SHOW))}</details>` : '') : '';
+  const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b>${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b> ${esc(x.sentence)}</li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
   const why = String(d.reason || '').replace(/^\[[^\]]*\]\s*/, '').split(/◇\s*주요\s*내용/)[0].replace(/◇\s*(?:제정·?)?개정\s*이유\s*/, '').replace(/\s+/g, ' ').trim();
   const first = (why.match(/^.*?(?:다|임|함|음)\.(?=\s|$)/) || [why])[0];
@@ -510,16 +515,16 @@ async function renderLaw(mst, name = '', demoId = '') {
       <h2>${esc(d.name)} <span class="h-sub">${esc(d.kind)} 제${esc(String(d.promulgationNo).replace(/^0+/, ''))}호</span></h2>
       <p class="lede">${esc(demo ? demo.line : l.text)}</p>
     </div>
-    ${demo ? `<div class="notice"><strong>시연 사례입니다</strong>법제처의 실제 법령 판과 성북구 조례(${esc(demo.state)})로, 최근 개정 알림과 똑같은 방식으로 검토합니다. 결과는 아래 ①~③에서 보고, 성북구가 실제로 어떻게 했는지는 맨 아래에 있습니다.</div>` : ''}
+    ${demo ? `<div class="notice"><strong>시연 사례입니다</strong>법제처의 실제 법령 판과 성북구 조례(${esc(demo.state)})로, 최근 개정 알림과 똑같은 방식으로 검토합니다. 결과는 아래 ①~③에서 보고, 조례의 현재 상태는 맨 아래에 있습니다.</div>` : ''}
     ${stepBlock(1, '무엇이 바뀌었나', `
       <p class="law-name">${tag(d.changeType)} <span class="t3">공포 ${esc(d.promulgated)} · 시행 ${esc(d.enforced)} · 바뀐 조문 ${d.changed.length}개</span></p>
       ${reason ? `<p><span class="q-k">개정 이유</span>${esc(reason)}</p>` : ''}
       <details class="more"><summary>바뀐 조문 ${d.changed.length}개 보기</summary>${changed}</details>`)}
     ${stepBlock(2, '어느 조례가 영향받나', `
-      ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p><div class="table-wrap"><table class="plain2"><thead><tr><th>성북구 조례</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
+      ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p>${rows}` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
       ${deleg}`)}
     ${stepBlock(3, '어떻게 고치나', '<div id="ai-box"></div>', 'step3')}
-    ${demo ? `<div class="callout"><span class="q-k">실제로는</span>${esc(demo.actual)} <a href="${esc(demo.actualLink)}" target="_blank" rel="noopener">조례 원문</a></div>` : ''}
+    ${demo ? `<div class="callout"><span class="q-k">현재 상태</span>${esc(demo.actual)} <a href="${esc(demo.actualLink)}" target="_blank" rel="noopener">조례 원문</a></div>` : ''}
     ${techHtml([`<p class="kv"><b>법제처 원문</b> <a href="${esc(d.link)}" target="_blank" rel="noopener">이번 판</a> · <a href="${esc(d.prevLink)}" target="_blank" rel="noopener">앞 판(${esc(d.prevLabel)})</a></p>`,
       d.reason ? `<details class="more slim"><summary>개정 이유 전문</summary><p class="pre">${esc(d.reason)}</p></details>` : '',
       d.related.length ? `<p class="kv"><b>이 법령을 인용하는 성북구 조례</b> ${d.related.map((r) => `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(short(r.name))}</a>`).join(', ')}</p>` : '',
