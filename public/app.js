@@ -551,7 +551,7 @@ function drawLawAI(d) {
   else body = aiResultHtml(r, `law:${key}`, again);
   // 현황판: 시연 사례는 늘 들어 있고, 그 밖의 개정 × 조례는 담기 버튼으로 추가한다
   const bid = d.demoId ? `demo:${d.demoId}` : `${d.mst}|${pick}`;
-  const boardBtn = onBoard(bid) ? '<a class="btn small" href="#board">현황판에서 진행 상황 보기</a>' : `<button class="btn small" data-act="board-add" data-key="${esc(d.key)}" data-ord="${esc(pick)}" data-id="${esc(bid)}">현황판에 담기</button>`;
+  const boardBtn = onBoard(bid) ? `<a class="btn small" href="#board">현황판에서 진행 상황 보기</a> ${progChip(entry(loadBoard(), bid).status)}` : `<button class="btn small" data-act="board-add" data-key="${esc(d.key)}" data-ord="${esc(pick)}" data-id="${esc(bid)}">현황판에 담기</button>`;
   box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}<p class="actions">${boardBtn}</p>`;
   const tech = document.getElementById('ai-tech');
   if (tech) tech.innerHTML = r ? `${attemptsHtml(r)}${sourcesHtml(r.sources, 'AI에게 넘긴 조문')}` : '';
@@ -584,6 +584,14 @@ const saveItems = (list) => { try { localStorage.setItem(ITEMS, JSON.stringify(l
 const demoItem = (d) => ({ id: `demo:${d.id}`, href: `#demo/${d.id}`, lawName: d.lawName, ordinance: d.ord, grade: d.grade, title: d.title, demo: true });
 const boardItems = () => [...(state.demos || []).map(demoItem), ...loadItems()];
 const onBoard = (id) => boardItems().some((i) => i.id === id);
+// 진행 상태 표시: 카드 제목 옆 칩과 현황판 맨 위 요약. 진행 상태를 바꾸면 바로 다시 그린다.
+const progKind = (st) => ({ '확인 전': 'p0', '검토 중': 'p1', '부서 협의 중': 'p1', '개정안 작성 중': 'p2', '검토 완료': 'p3' }[st] || 'p0');
+const progChip = (st) => `<span class="prog ${progKind(st)}">${esc(st)}</span>`;
+function progSummary() {
+  const board = loadBoard(); const n = Object.fromEntries(STATUSES.map((x) => [x, 0]));
+  for (const i of boardItems()) n[entry(board, i.id).status]++;
+  return `<div class="prog-sum" id="prog-sum" aria-live="polite">${STATUSES.map((x) => `<span>${progChip(x)} <b>${n[x]}</b></span>`).join('')}</div>`;
+}
 const histHtml = (b) => (b.history.length ? b.history.slice().reverse().map((h) => `<li>${esc(h.at)} · ${esc(h.text)}</li>`).join('') : '<li class="muted">아직 변경 이력이 없습니다.</li>');
 
 async function renderBoard() {
@@ -595,10 +603,11 @@ async function renderBoard() {
   view.innerHTML = `
     <h2>현황판</h2>
     <p class="lede">검토 항목마다 진행 상태 · 담당자 · 기한을 적어 둡니다.</p>
+    ${progSummary()}
     <p class="t2">시연 사례 3건은 늘 들어 있습니다. 다른 개정은 검토 화면 ③ 아래 「현황판에 담기」를 누르면 여기에 추가됩니다.</p>
     <div class="notice warn"><strong>이 브라우저에만 저장됩니다</strong>다른 담당자와 나누려면 「파일로 내보내기」로 전달하고, 받는 쪽은 「파일 불러오기」를 쓰세요.</div>
     ${boardItems().map((i) => { const b = entry(board, i.id); const id = esc(i.id); return `<div class="card board-card">
-      <div class="item-head"><h3><a href="${esc(i.href)}">${esc(i.lawName)}</a></h3>${badge(i.grade || 'review')}</div>
+      <div class="item-head"><h3><a href="${esc(i.href)}">${esc(i.lawName)}</a></h3><span class="row-chips">${badge(i.grade || 'review')}<span id="prog-${id}">${progChip(b.status)}</span></span></div>
       <p class="t3">${i.demo ? `${tag('시연 사례')} ` : ''}${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc(i.addedAt)} 담음` : ''}</p>
       <div class="grid-form">
         ${f(id, 'status', '진행 상태', `<select id="status-${id}" data-board="${id}" data-field="status">${STATUSES.map((s) => `<option${s === b.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`)}
@@ -737,6 +746,11 @@ document.addEventListener('change', async (e) => {
   board[id] = cur; saveBoard(board);
   const hist = document.getElementById(`hist-${id}`); if (hist) hist.innerHTML = histHtml(cur);
   const hc = document.getElementById(`hc-${id}`); if (hc) hc.textContent = cur.history.length;
+  if (field === 'status') {
+    const pc = document.getElementById(`prog-${id}`); if (pc) pc.innerHTML = progChip(cur.status);
+    const ps = document.getElementById('prog-sum'); if (ps) ps.outerHTML = progSummary();
+    toast(`진행 상태: ${cur.status}`);
+  }
 });
 
 // 화면에 보이는 글에서 「…」 바로 뒤 조사(를·로·은 등)가 다음 줄 맨 앞에 홀로 남지 않게 붙여 둔다(보이지 않는 글자 U+2060).
