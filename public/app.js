@@ -352,7 +352,7 @@ const dday = (dot) => {
 };
 function pinCard(x) {
   const b = loadBoard();
-  const st = x.targets.map((t) => b[`${x.mst}|${t.mst}`]?.status).filter(Boolean);
+  const st = x.targets.map((t) => `${x.mst}|${t.mst}`).filter((id) => onBoard(id) || b[id]).map((id) => entry(b, id).status);
   const dd = x.upcoming ? dday(x.enforced) : '';
   return `<a class="recent-card pin-card" href="${lawHref(x)}" data-mst="${esc(x.mst)}">
     <div class="recent-top">${badge(x.grade)}${x.upcoming ? tag(`시행 예정${dd ? ` · ${dd}` : ''}`) : ''}${st.length ? `<span class="t3">현황판</span>${progChip(st[0])}` : '<span class="t3">현황판에 아직 없음</span>'}${x.cached ? '<span class="t3">지난번 확인 기준 · 다시 확인 중</span>' : ''}</div>
@@ -379,7 +379,11 @@ function drawPinned() {
   const list = [...pins.values()].filter((x) => !boardDone(x.mst, x.targets))
     .sort((a, b) => rank[a.grade] - rank[b.grade] || (a.upcoming === b.upcoming ? (a.upcoming ? a.enforced.localeCompare(b.enforced, 'ko', { numeric: true }) : b.day.localeCompare(a.day)) : a.upcoming ? 1 : -1));
   const hidden = pins.size - list.length;
-  box.innerHTML = list.length ? `<div class="recent-list">${list.map(pinCard).join('')}</div>`
+  // 「개정 필요」는 모두, 시행 예정 「개정 검토」는 가까운 3건만 펼치고 나머지는 접는다
+  const open = list.filter((x, i) => x.grade === 'must' || i < list.filter((y) => y.grade === 'must').length + 3);
+  const rest = list.slice(open.length);
+  const wasOpen = box.querySelector('details.pin-more')?.open ? ' open' : '';
+  box.innerHTML = list.length ? `<div class="recent-list">${open.map(pinCard).join('')}</div>${rest.length ? `<details class="more pin-more"${wasOpen}><summary>시행 예정 「개정 검토」 ${rest.length}건 더 보기</summary><div class="recent-list">${rest.map(pinCard).join('')}</div></details>` : ''}`
     : done ? '<p class="t2">지금은 놓치면 안 되는 개정이 없습니다.</p>' : skeleton(2);
   const st = document.getElementById('pin-status');
   if (st) st.textContent = [done ? `최근 ${PIN_DAYS}일 기준 ${list.length}건` : gotDays < days.length ? `최근 ${PIN_DAYS}일 목록 받는 중 (${gotDays}/${days.length}일)` : `확인 중 (판정 ${judged}/${cands.length})`,

@@ -326,3 +326,5 @@ html { scroll-padding-top: 76px; }
 .pin-head h4 { margin: 0; font-size: 18px; color: var(--danger, #D92D20); }
 .pin-box #pin-status { margin: 6px 0 10px; }
 .pin-box .recent-card { border-color: var(--gray-30); }
+.pin-more { margin-top: 10px; }
+.pin-more > .recent-list { margin-top: 10px; }
