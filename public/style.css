@@ -320,11 +320,5 @@ html { scroll-padding-top: 76px; }
 .imp-card details.more[open] { border-top: 1px solid var(--gray-20); padding-top: 6px; }
 .imp-card details.more .kv { font-size: 14px; line-height: 1.6; margin: 4px 0 8px; }
 
-/* 놓치면 안 되는 개정 */
-.pin-box { border: 2px solid var(--danger, #D92D20); border-radius: var(--r-xl); background: #FFF8F7; padding: 16px 18px; margin: 12px 0 20px; }
-.pin-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.pin-head h4 { margin: 0; font-size: 18px; color: var(--danger, #D92D20); }
-.pin-box #pin-status { margin: 6px 0 10px; }
-.pin-box .recent-card { border-color: var(--gray-30); }
-.pin-more { margin-top: 10px; }
-.pin-more > .recent-list { margin-top: 10px; }
+/* 기간 밖의 보관된 「개정 필요」 */
+.kept-note { font-size: 13px; color: var(--fg-3); }
