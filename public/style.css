@@ -297,3 +297,25 @@ html { scroll-padding-top: 76px; }
 .mail-panel .grid-form { grid-template-columns: 2fr 1fr; margin-top: 8px; }
 .mail-panel textarea { width: 100%; font-size: 14px; line-height: 1.6; background: #fff; }
 @media (max-width: 720px) { .mail-panel .grid-form { grid-template-columns: 1fr; } }
+
+/* ② 어느 조례가 영향받나: 조문마다 결론 카드(판정 → 왜 → 할 일 → 시행일, 원문은 접음) */
+.imp-sum { font-size: 16px; margin: 0 0 10px; }
+.imp-list { display: grid; gap: 10px; margin: 0 0 12px; }
+.imp-card { border: 1px solid var(--gray-30); border-left-width: 6px; border-radius: var(--r-l); background: #fff; padding: 14px 18px 10px; max-width: 52em; }
+.imp-card.k-must { border-left-color: var(--danger, #D92D20); }
+.imp-card.k-review { border-left-color: var(--warning); }
+.imp-card.k-check, .imp-card.k-minor { border-left-color: var(--gray-30); }
+.imp-card.k-same, .imp-card.k-none { border-left-color: var(--success); }
+.imp-card p { margin: 0; }
+.imp-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 15px; color: var(--fg-2); }
+.imp-where b { color: var(--fg-1); }
+.imp-why { font-size: 18px; font-weight: 700; line-height: 1.5; color: var(--fg-1); margin-top: 8px !important; }
+.imp-do { font-size: 16px; line-height: 1.6; margin-top: 4px !important; }
+.imp-k { display: inline-block; font-size: 13px; font-weight: 700; color: var(--primary-60); background: var(--primary-10); border-radius: 999px; padding: 1px 9px; margin-right: 8px; vertical-align: 1px; }
+.imp-meta { font-size: 14px; color: var(--fg-3); margin-top: 6px !important; }
+.imp-card details.more { margin-top: 6px; }
+@media (max-width: 520px) { .imp-card { padding: 12px 14px 8px; } .imp-why { font-size: 17px; } }
+.imp-card details.more { border: 0; background: none; padding: 0; margin-top: 4px; }
+.imp-card details.more > summary { font-size: 14px; color: var(--primary-60); min-height: 32px; display: inline-flex; align-items: center; }
+.imp-card details.more[open] { border-top: 1px solid var(--gray-20); padding-top: 6px; }
+.imp-card details.more .kv { font-size: 14px; line-height: 1.6; margin: 4px 0 8px; }
