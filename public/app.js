@@ -286,6 +286,11 @@ async function renderHome() {
     <p class="lede">법령 개정을 고르면 ① 무엇이 바뀌었는지 ② 어느 조례 조문이 영향을 받는지 ③ 어떻게 고치면 되는지(개정 초안)를 한 화면에서 봅니다.</p>
     <h3 class="sec-h" id="recent">최근 법령 개정 <span class="t3">법제처에서 매일 확인</span></h3>
     <p class="t2 tight">성북구 조례가 인용하는 법령 550여 개와 그 시행령 · 시행규칙이 바뀌면 여기에 나타납니다.</p>
+    <section class="pin-box" aria-labelledby="pin-h">
+      <div class="pin-head"><h4 id="pin-h">놓치면 안 되는 개정</h4><span class="t3">기간과 관계없이 최근 ${PIN_DAYS}일 중 「개정 필요」와 「시행 예정」(개정 필요 · 검토)을 늘 보여 줍니다. 현황판에서 「검토 완료」로 바꾸면 빠집니다.</span></div>
+      <p class="t3" id="pin-status" aria-live="polite"></p>
+      <div id="pin-list"></div>
+    </section>
     <div class="filters">
       <label class="inline">기간 <select id="h-days">${[[3, '최근 3일'], [7, '최근 7일'], [14, '최근 14일'], [30, '최근 30일'], [60, '최근 60일']].map(([d, t]) => `<option value="${d}"${d === state.home.days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="inline">찾기 <input type="search" id="h-q" value="${esc(state.home.q)}" placeholder="법령 · 조례 이름" class="small-input"></label>
@@ -293,7 +298,96 @@ async function renderHome() {
     <div class="chips grade-chips" id="grade-chips" role="group" aria-label="중요도"></div>
     <p class="t3" id="recent-status" aria-live="polite"></p>
     <div id="recent-list">${skeleton(4)}</div>`;
-  loadRecent();
+  drawPinned();
+  loadRecent().then(loadPinned);
+}
+
+/* ========== 놓치면 안 되는 개정: 기간과 관계없이 늘 맨 위 ========== */
+// 최근 60일 중 「개정 필요」, 그리고 시행 예정인 「개정 필요 · 개정 검토」. 현황판에서 해당 조례가 모두 「검토 완료」면 뺀다.
+// 「개정 필요」는 조례가 직접 인용하는 법령에서만 나오므로, 판정은 직접 인용 법령과 시행 예정 법령만 한다(판정 규칙은 같다).
+// 다시 열 때 바로 보이도록 지난번 결과를 이 브라우저에 기억해 두고, 새 판정이 오면 바꾼다.
+const PIN_DAYS = 60;
+const PIN_CACHE = 'seongbuk-pin-cache';
+const loadPinCache = () => { try { return JSON.parse(localStorage.getItem(PIN_CACHE)) || []; } catch { return []; } };
+const savePinCache = (list) => { try { localStorage.setItem(PIN_CACHE, JSON.stringify(list)); } catch { /* 저장이 막혀 있으면 넘어간다 */ } };
+const pinCandidates = () => { const days = new Set(dayList(PIN_DAYS)); return [...state.changes.values()].filter((a) => days.has(a.day) && (a.relation === 'direct' || a.upcoming)); };
+const heavyTargets = (d) => (d.targets || []).filter((t) => t.grade === 'must' || t.grade === 'review').map((t) => ({ mst: t.mst, grade: t.grade }));
+const boardDone = (mst, targets) => { const b = loadBoard(); return targets.length > 0 && targets.every((t) => b[`${mst}|${t.mst}`]?.status === '검토 완료'); };
+function pinEntry(a, d) {
+  const g = gradeOfDetail(d);
+  if (!(g === 'must' || (a.upcoming && g === 'review'))) return null;
+  const targets = heavyTargets(d);
+  return { mst: a.mst, name: a.name, kind: a.kind, promulgationNo: a.promulgationNo, changeType: a.changeType, promulgated: a.promulgated, enforced: a.enforced, upcoming: a.upcoming, day: a.day, grade: g, line: recentLine(d).text, targets };
+}
+async function loadPinned() {
+  const want = dayList(PIN_DAYS).filter((d) => !state.days[d]);
+  let i = 0;
+  const worker = async () => {
+    while (i < want.length) {
+      const d = want[i++];
+      if (state.days[d]) continue;
+      state.days[d] = { loading: true };
+      try {
+        const r = await api(`/api/changes?date=${d}`, { signal: AbortSignal.timeout(90000) });
+        state.days[d] = { changed: r.changed || 0, linked: r.linked || 0, error: r.error || '' };
+        for (const it of r.items || []) if (!state.changes.has(it.mst)) state.changes.set(it.mst, { ...it, day: d });
+      } catch (e) { state.days[d] = { error: e.message }; }
+      if (!location.hash || here('#/')) drawRecent(); // 목록과 놓치면 안 되는 개정을 함께 다시 그린다
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  // 기간 목록 판정 뒤에 줄을 선다(지금 보는 목록이 먼저)
+  // 「개정 필요」는 직접 인용에서만 나오므로 직접 인용을 먼저
+  const pri = (a) => (a.relation === 'direct' ? 0 : 1);
+  for (const a of pinCandidates().sort((x, y) => pri(x) - pri(y) || y.ords - x.ords)) queueDetail(a.mst);
+  drawPinned();
+}
+// 시행일까지 남은 날(「2027. 10. 21.」 꼴)
+const dday = (dot) => {
+  const m = String(dot).match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/);
+  if (!m) return '';
+  const t = kstYmd();
+  const n = Math.round((Date.UTC(+m[1], m[2] - 1, +m[3]) - Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8))) / 864e5);
+  return n > 0 ? `D-${n}` : '';
+};
+function pinCard(x) {
+  const b = loadBoard();
+  const st = x.targets.map((t) => `${x.mst}|${t.mst}`).filter((id) => onBoard(id) || b[id]).map((id) => entry(b, id).status);
+  const dd = x.upcoming ? dday(x.enforced) : '';
+  return `<a class="recent-card pin-card" href="${lawHref(x)}" data-mst="${esc(x.mst)}">
+    <div class="recent-top">${badge(x.grade)}${x.upcoming ? tag(`시행 예정${dd ? ` · ${dd}` : ''}`) : ''}${st.length ? `<span class="t3">현황판</span>${progChip(st[0])}` : '<span class="t3">현황판에 아직 없음</span>'}${x.cached ? '<span class="t3">지난번 확인 기준 · 다시 확인 중</span>' : ''}</div>
+    <span class="recent-title">${esc(x.name)} <span class="t3">${esc(x.kind)} 제${esc(String(x.promulgationNo).replace(/^0+/, ''))}호 · ${esc(x.changeType)}</span></span>
+    <span class="recent-line">${esc(x.line)}</span>
+    <span class="case-meta">공포 ${esc(x.promulgated)} · 시행 ${esc(x.enforced)}</span>
+  </a>`;
+}
+function drawPinned() {
+  const box = document.getElementById('pin-list');
+  if (!box) return;
+  const days = dayList(PIN_DAYS);
+  const inDays = new Set(days);
+  const gotDays = days.filter((d) => state.days[d] && !state.days[d].loading).length;
+  const cands = pinCandidates();
+  const judged = cands.filter((a) => state.detail[a.mst]).length;
+  const pins = new Map();
+  for (const a of cands) { const d = state.detail[a.mst]; if (d && !d.error) { const x = pinEntry(a, d); if (x) pins.set(a.mst, x); } }
+  const done = gotDays === days.length && judged === cands.length;
+  // 아직 다시 판정하지 못한 것은 지난번 결과로 먼저 보여 준다
+  if (!done) for (const c of loadPinCache()) if (!pins.has(c.mst) && !state.detail[c.mst] && inDays.has(c.day)) pins.set(c.mst, { ...c, cached: true });
+  if (done) savePinCache([...pins.values()]);
+  const rank = { must: 0, review: 1 };
+  const list = [...pins.values()].filter((x) => !boardDone(x.mst, x.targets))
+    .sort((a, b) => rank[a.grade] - rank[b.grade] || (a.upcoming === b.upcoming ? (a.upcoming ? a.enforced.localeCompare(b.enforced, 'ko', { numeric: true }) : b.day.localeCompare(a.day)) : a.upcoming ? 1 : -1));
+  const hidden = pins.size - list.length;
+  // 「개정 필요」는 모두, 시행 예정 「개정 검토」는 가까운 3건만 펼치고 나머지는 접는다
+  const open = list.filter((x, i) => x.grade === 'must' || i < list.filter((y) => y.grade === 'must').length + 3);
+  const rest = list.slice(open.length);
+  const wasOpen = box.querySelector('details.pin-more')?.open ? ' open' : '';
+  box.innerHTML = list.length ? `<div class="recent-list">${open.map(pinCard).join('')}</div>${rest.length ? `<details class="more pin-more"${wasOpen}><summary>시행 예정 「개정 검토」 ${rest.length}건 더 보기</summary><div class="recent-list">${rest.map(pinCard).join('')}</div></details>` : ''}`
+    : done ? '<p class="t2">지금은 놓치면 안 되는 개정이 없습니다.</p>' : skeleton(2);
+  const st = document.getElementById('pin-status');
+  if (st) st.textContent = [done ? `최근 ${PIN_DAYS}일 기준 ${list.length}건` : gotDays < days.length ? `최근 ${PIN_DAYS}일 목록 받는 중 (${gotDays}/${days.length}일)` : `확인 중 (판정 ${judged}/${cands.length})`,
+    hidden ? `현황판에서 「검토 완료」한 ${hidden}건은 뺐습니다` : ''].filter(Boolean).join(' · ');
 }
 
 function caseCard(s) {
@@ -408,6 +502,7 @@ function drawRecent() {
     errs.length ? `받지 못한 날 ${errs.length}일(${errs.map(ymdDot).join(', ')})` : '',
   ].filter(Boolean).join(' · ');
   const s2 = loadSeen(); shown.forEach((a) => s2.add(a.mst)); saveSeen(s2);
+  drawPinned();
   watchCards();
 }
 const PAGE = 20;
