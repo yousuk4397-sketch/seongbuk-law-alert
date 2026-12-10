@@ -213,7 +213,6 @@ const state = {
   review: {}, // 최근 개정 × 조례 AI 검토 결과
   reviewing: new Set(),
   cross: {}, crossing: new Set(), // 다른 AI의 교차 검토 결과(열쇠는 review 와 같다)
-  mailOpen: false, // 「메일로 전달」 칸을 펼쳐 두었는지
   pick: {}, // 최근 개정 화면에서 고른 조례
   home: { days: 7, q: '', grade: 'important' }, // grade: important(개정 필요·검토) / must / review / minor / none / all
   changes: new Map(), // 판 번호 → 날짜별 변경 목록에서 온 개정(성북구 조례와 연결된 법령만)
@@ -699,9 +698,18 @@ function drawLawAI(d) {
   // 현황판: 시연 사례는 늘 들어 있고, 그 밖의 개정 × 조례는 담기 버튼으로 추가한다
   const bid = d.demoId ? `demo:${d.demoId}` : `${d.mst}|${pick}`;
   const boardBtn = onBoard(bid) ? `<a class="btn small" href="#board">현황판에서 진행 상황 보기</a> ${progChip(entry(loadBoard(), bid).status)}` : `<button class="btn small" data-act="board-add" data-key="${esc(d.key)}" data-ord="${esc(pick)}" data-id="${esc(bid)}">현황판에 담기</button>`;
-  box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}<p class="actions">${boardBtn}</p>${mailPanel(lawMail(d, pick), r?.result?.drafts || [])}`;
+  box.innerHTML = `${targets.length > 1 ? '<p class="t2 tight">검토할 조례를 고르세요.</p>' : ''}${chooser}${body}<p class="actions">${boardBtn}</p>${draftPickHtml(d, pick, bid, r)}`;
   const tech = document.getElementById('ai-tech');
   if (tech) tech.innerHTML = r ? `${attemptsHtml(r)}${sourcesHtml(r.sources, 'AI에게 넘긴 조문')}` : '';
+}
+// 초안 고르기: 고른 안을 현황판 「고른 초안」에 적는다(현황판에 없으면 담으면서)
+function draftPickHtml(d, pick, bid, r) {
+  const n = r?.result?.drafts?.length || 0;
+  if (!n) return '';
+  const cur = onBoard(bid) ? entry(loadBoard(), bid).draft : '';
+  const opts = [...Array.from({ length: Math.min(n, 3) }, (_, k) => `${k + 1}안`), '직접 작성'];
+  return `<div class="draft-pick"><p class="t2 tight"><b>어느 초안으로 진행할까요?</b> 고른 안은 현황판 「고른 초안」에 기록됩니다.${cur ? ` 지금: ${progChip(cur)}` : ''}</p>
+    <p class="actions tight">${opts.map((o) => `<button class="btn small${o === cur ? ' primary' : ''}" data-act="board-draft" data-key="${esc(d.key)}" data-ord="${esc(pick)}" data-id="${esc(bid)}" data-v="${o}" aria-pressed="${o === cur}">${o === '직접 작성' ? '직접 작성하기로' : `${o}으로 기록`}</button>`).join('')}</p></div>`;
 }
 async function runLawAI(mst, ord, refresh, demoId = '') {
   const dk = demoId ? `${mst}@${demoId}` : mst;
@@ -754,111 +762,29 @@ async function runCross(mst, ord) {
   redraw();
 }
 
-/* ========== 메일로 전달 ========== */
-// 메일 프로그램(공직자 메일 등)의 쓰기 창을 제목 · 내용을 채워 연다. 보내기는 담당자가 직접 누른다(이 서비스는 메일을 보내지 않는다).
-const MAIL_TO = 'seongbuk-mail-to';
-const mailTo = () => { try { return localStorage.getItem(MAIL_TO) || ''; } catch { return ''; } };
-const siteLink = (href) => `${location.origin}${location.pathname}${href}`;
-const lines = (t, pad = '  ') => String(t || '').split('\n').map((x) => pad + x).join('\n');
-function draftMail(d) {
-  return [`○ 개정 초안: ${d.title}`, `  개정 위치: ${d.position}`, '  개정 문안:', lines(d.amendment, '    '),
-    '  신구조문대비표:', ...(d.table || []).flatMap((t) => [`   [현행] ${itemLines(t.current).replace(/\n/g, '\n          ')}`, `   [개정안] ${itemLines(t.proposed).replace(/\n/g, '\n           ')}`]),
-    `  개정 이유: ${d.reason}`, `  장단점: ${d.tradeoff}`].join('\n');
-}
-function reviewMail(r, x, which) {
-  const out = [];
-  if (r?.result) {
-    const c = r.result.conclusion;
-    out.push(`○ AI 검토 결론(${r.provider || 'AI'}, 참고 의견): ${c.verdictLabel || c.verdict} · ${c.headline}`, `  고칠 곳: ${c.target}`);
-    if (c.delegation) out.push(`  법령이 조례에 맡긴 문장(${c.delegationArticle || ''}): ${c.delegation}`);
-    const drafts = r.result.drafts || [];
-    const pick = which === 'all' ? drafts : which === 'none' ? [] : drafts.filter((_, n) => String(n) === String(which ?? 0));
-    out.push(...pick.map(draftMail));
-    if (which !== 'all' && drafts.length > 1) out.push(`  (그 밖의 초안 ${drafts.length - pick.length}개는 링크에서 볼 수 있습니다)`);
-  }
-  const v = x?.review;
-  if (v) {
-    out.push(`○ ${x.self ? 'AI 재검토 의견' : '다른 AI의 검토 의견'}(${x.provider}${x.self ? ', 초안을 쓴 AI가 따로 다시 검토' : `, 초안은 ${x.drafter || r?.provider || ''}가 씀`}): ${v.overall}${v.issues.length ? ` ${v.issues.length}건` : ''} — ${v.summary}`);
-    for (const i of v.issues) out.push(`  - [${i.draft} · ${i.kind}] ${i.detail}${i.suggestion ? ` → 고칠 방향: ${i.suggestion}` : ''}`);
-  }
-  return out;
-}
-function boardMail(id) {
-  const b = loadBoard()[id];
-  if (!b) return [];
-  const e = entry(loadBoard(), id);
-  const out = [`○ 현황판: 진행 상태 ${e.status}${e.owner ? ` · 담당자 ${e.owner}` : ''}${e.due ? ` · 기한 ${e.due}` : ''}${e.dept ? ` · 협의 부서 ${e.dept}` : ''}`];
-  if (e.memo) out.push(`  메모: ${e.memo.replace(/\n/g, '\n        ')}`);
-  if (e.history.length) out.push('  변경 이력(최근 순):', ...e.history.slice(-8).reverse().map((h) => `   - ${h.at} · ${h.text}`));
-  return out;
-}
-const MAIL_END = ['', '※ AI 초안과 검토 의견은 참고용입니다. 법제처 · 조례 원문으로 확인한 뒤 결정합니다.', '— 성북 법령개정 알리미'];
-// 검토 화면에서 보내는 메일
-function lawMail(d, pick, which) {
-  const t = (d.targets || []).find((x) => x.mst === pick) || {};
-  const key = `${d.key}|${pick}`;
-  const grade = STATUS[t.grade]?.[0] || '';
-  const no = `${d.kind} 제${String(d.promulgationNo).replace(/^0+/, '')}호`;
-  const imp = (d.impacts || []).filter((x) => x.ordinance.mst === pick);
-  const out = [
-    '안녕하세요. 법령 개정으로 검토가 필요한 성북구 조례를 전달드립니다.', '',
-    `○ 바뀐 법령: ${d.name} ${no} (${d.changeType}, 공포 ${d.promulgated}, 시행 ${d.enforced})`,
-    `○ 영향받는 조례: ${t.name || ''}${grade ? ` — ${grade}` : ''}`,
-  ];
-  if (imp.length) out.push('○ 조례 인용 점검(서버 판정):', ...sortImpacts(imp).slice(0, 5).map((x) => { const e = explain(x, d); return `  - [${STATUS[gradeKind(x)]?.[0] || ''}] ${atText(x)}: ${e.why}${e.todo ? ` → 할 일: ${e.todo}` : ''}`; }), ...(imp.length > 5 ? [`  - 그 밖에 ${imp.length - 5}곳`] : []));
-  if ((d.delegations || []).length) out.push('○ 법령이 조례에 맡긴 조문 중 바뀐 것:', ...d.delegations.slice(0, 3).map((x) => `  - ${x.article}${x.title ? `(${x.title})` : ''}: ${x.sentence}`));
-  out.push(...reviewMail(state.review[key], state.cross[key], which), ...boardMail(`${d.mst}|${pick}`), `○ 자세히 보기: ${siteLink(lawHref(d))}`, ...MAIL_END);
-  return { subject: `[법령 개정 검토] ${d.name} 개정 → ${short(t.name || '')}${grade ? ` (${grade})` : ''}`, text: out.join('\n'), kind: 'law', key: d.key, pick };
-}
-// 현황판에서 보내는 메일(인수인계 · 부서 협의)
-function itemMail(i) {
-  const out = ['안녕하세요. 성북구 조례 정비 검토 항목의 진행 상황을 전달드립니다.', '',
-    `○ 바뀐 법령: ${i.lawName}${i.title ? ` (${i.title})` : ''}`, `○ 검토할 조례: ${i.ordinance}${STATUS[i.grade] ? ` — ${STATUS[i.grade][0]}` : ''}`,
-    ...boardMail(i.id), ...reviewMail(state.review[i.id], state.cross[i.id], 0), `○ 자세히 보기: ${siteLink(i.href)}`, ...MAIL_END];
-  return { subject: `[조례 정비 진행 상황] ${short(i.ordinance)} — ${entry(loadBoard(), i.id).status}`, text: out.join('\n') };
-}
-function mailPanel(m, drafts) {
-  const opts = drafts.length ? `<div class="field"><label for="mail-draft">담을 초안</label><select id="mail-draft">${drafts.map((x, n) => `<option value="${n}">${esc(clip(x.title, 40))}</option>`).join('')}${drafts.length > 1 ? '<option value="all">모든 초안</option>' : ''}<option value="none">초안 빼고</option></select></div>` : '';
-  return `<details class="mail-box" id="mail-box"${state.mailOpen ? ' open' : ''}><summary class="btn small">메일로 전달</summary>
-    <div class="mail-panel">
-      <p class="t2 tight">담당 부서나 법무 담당에게 바뀐 법령 · 영향받는 조례 · 초안 · 다른 AI 검토 의견 · 현황판 메모를 메일로 보냅니다.</p>
-      <div class="grid-form">
-        <div class="field"><label for="mail-to">받는 사람</label><input id="mail-to" type="text" inputmode="email" value="${esc(mailTo())}" placeholder="예: 담당자@korea.kr (여러 명은 쉼표로)"></div>
-        ${opts}
-      </div>
-      <div class="field"><label for="mail-preview">보낼 내용 미리 보기</label><textarea id="mail-preview" rows="9" readonly data-subject="${esc(m.subject)}">${esc(m.text)}</textarea></div>
-      <p class="actions tight"><button class="btn primary small" data-act="mail-open">메일 쓰기 창 열기</button><button class="btn small" data-act="mail-copy">내용 복사</button></p>
-      <p class="t3">메일 프로그램이 제목과 내용을 채운 채 열립니다. 보내기는 직접 누릅니다. 창이 열리지 않거나 웹메일을 쓰면 「내용 복사」 뒤 붙여 넣으세요.</p>
-    </div></details>`;
-}
-async function copyText(text) { return copyRich(`<div style="white-space:pre-wrap;font-family:'Malgun Gothic',sans-serif">${esc(text)}</div>`, text); }
-// mailto 주소가 너무 길면 메일 프로그램이 열리지 않는다 → 길면 앞부분만 넣고, 전체는 복사해 둔다
-async function openMail(to, subject, text) {
-  const addr = String(to || '').split(/[,;\s]+/).filter(Boolean).map((x) => encodeURIComponent(x).replace(/%40/g, '@')).join(',');
-  const make = (body) => `mailto:${addr}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  text = String(text).replace(/\u2060/g, '');
-  let url = make(text);
-  const copied = await copyText(text);
-  let cut = false;
-  if (url.length > 1900) {
-    // 길면 「○」 줄의 앞부분만 모은 요약을 넣고, 전체 내용은 붙여 넣게 한다(링크 줄은 자르지 않는다)
-    cut = true;
-    const ls = text.split('\n');
-    const brief = [ls[0], '', ...ls.filter((x) => /^○/.test(x)).map((x) => (/^○ 자세히 보기/.test(x) ? x : clip(x, 60)))];
-    const tail = ['', '(초안 등 전체 내용은 복사해 두었습니다. 여기에 붙여 넣으세요: Ctrl+V)'];
-    let n = brief.length;
-    url = make([...brief, ...tail].join('\n'));
-    while (url.length > 1900 && n > 3) { n--; url = make([...brief.slice(0, n).filter((x) => !/^○ 자세히 보기/.test(x)), ...brief.filter((x) => /^○ 자세히 보기/.test(x)), ...tail].join('\n')); }
-  }
-  const a = document.createElement('a'); a.href = url; document.body.appendChild(a); a.click(); a.remove();
-  toast(cut ? (copied ? '메일 쓰기 창을 열었습니다. 내용이 길어 앞부분만 넣었으니, 복사해 둔 전체 내용을 붙여 넣으세요.' : '메일 쓰기 창을 열었습니다. 내용이 길어 앞부분만 넣었습니다.') : '메일 쓰기 창을 열었습니다. 내용을 확인하고 보내세요.');
-}
-
 /* ========== 현황판 ========== */
 const STORE = 'seongbuk-board-v2';
 const STATUSES = ['확인 전', '검토 중', '부서 협의 중', '개정안 작성 중', '검토 완료'];
-const FIELD_LABEL = { status: '진행 상태', owner: '담당자', due: '기한', dept: '협의 부서', memo: '메모' };
-const blank = () => ({ status: STATUSES[0], owner: '', due: '', dept: '', memo: '', history: [] });
+const FIELD_LABEL = { status: '진행 상태', draft: '고른 초안', owner: '담당자', due: '기한', dept: '협의 부서', memo: '메모' };
+const DRAFTS = ['', '1안', '2안', '3안', '직접 작성'];
+const blank = () => ({ status: STATUSES[0], draft: '', owner: '', due: '', dept: '', memo: '', history: [] });
+// 현황판의 한 칸을 바꾸고 변경 이력을 남긴다
+function setBoardField(id, field, value) {
+  const board = loadBoard(); const cur = entry(board, id);
+  if (cur[field] === value) return cur;
+  const show = (v) => (v === '' ? '(비어 있음)' : clip(v, 40));
+  cur.history = [...cur.history, { at: fmtNow(), text: `${FIELD_LABEL[field]}: ${show(cur[field])} → ${show(value)}` }];
+  cur[field] = value;
+  board[id] = cur; saveBoard(board);
+  return cur;
+}
+// 검토 화면에서 「현황판에 담기」
+function addToBoard(d, ord, id) {
+  const t = (d?.targets || []).find((x) => x.mst === ord);
+  if (!d || !t || onBoard(id)) return false;
+  saveItems([...loadItems(), { id, href: lawHref(d), lawName: `${d.name} ${d.kind} 제${String(d.promulgationNo).replace(/^0+/, '')}호`, ordinance: t.name, grade: t.grade, title: `시행 ${d.enforced}`, addedAt: fmtNow() }]);
+  return true;
+}
 const loadBoard = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
 const saveBoard = (b) => { try { localStorage.setItem(STORE, JSON.stringify(b)); } catch { toast('이 브라우저에 저장하지 못했습니다.', 'danger'); } };
 const entry = (board, id) => ({ ...blank(), ...(board[id] || {}) });
@@ -886,23 +812,24 @@ async function renderBoard() {
   const inp = (id, b, name, type = 'text', ph = '') => `<input id="${name}-${id}" type="${type}" value="${esc(b[name])}" placeholder="${ph}" data-board="${esc(id)}" data-field="${name}">`;
   view.innerHTML = `
     <h2>현황판</h2>
-    <p class="lede">검토 항목마다 진행 상태 · 담당자 · 기한을 적어 둡니다.</p>
+    <p class="lede">검토 항목마다 진행 상태 · 고른 초안 · 담당자 · 기한을 적어 둡니다.</p>
     ${progSummary()}
     <p class="t2">검토 화면 ③ 아래 「현황판에 담기」를 누르면 여기에 추가됩니다.</p>
     ${boardItems().length ? '' : '<div class="notice"><strong>아직 담은 항목이 없습니다</strong>검토 목록에서 개정을 골라 ③ 아래 「현황판에 담기」를 누르세요.</div>'}
-    <div class="notice warn"><strong>이 브라우저에만 저장됩니다</strong>담당자가 바뀌거나 다른 부서와 나눌 때는 항목마다 「메일로 전달」로 진행 상황과 메모를 보내거나, 「파일로 내보내기」 파일을 넘기고 받는 쪽에서 「파일 불러오기」를 쓰세요.</div>
+    <div class="notice warn"><strong>이 브라우저에만 저장됩니다</strong>담당자가 바뀌거나 다른 부서와 나눌 때는 「파일로 내보내기」 파일이나 「표(CSV)로 내보내기」 표를 넘기고, 받는 쪽에서 「파일 불러오기」를 쓰세요. 고른 초안 · 메모 · 변경 이력이 함께 넘어갑니다.</div>
     ${boardItems().map((i) => { const b = entry(board, i.id); const id = esc(i.id); return `<div class="card board-card">
       <div class="item-head"><h3><a href="${esc(i.href)}">${esc(i.lawName)}</a></h3><span class="row-chips">${badge(i.grade || 'review')}<span id="prog-${id}">${progChip(b.status)}</span></span></div>
       <p class="t3">${esc(i.title || '')}${i.title ? ' · ' : ''}${esc(short(i.ordinance))}${i.addedAt ? ` · ${esc((String(i.addedAt).match(/^\d{4}\. \d{1,2}\. \d{1,2}\./) || [i.addedAt])[0])} 담음` : ''}</p>
       <div class="grid-form">
         ${f(id, 'status', '진행 상태', `<select id="status-${id}" data-board="${id}" data-field="status">${STATUSES.map((s) => `<option${s === b.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`)}
+        ${f(id, 'draft', '고른 초안', `<select id="draft-${id}" data-board="${id}" data-field="draft">${DRAFTS.map((s) => `<option value="${s}"${s === b.draft ? ' selected' : ''}>${s || '정하지 않음'}</option>`).join('')}</select>`)}
         ${f(id, 'owner', '담당자', inp(i.id, b, 'owner', 'text', '이름 또는 부서'))}
         ${f(id, 'due', '기한', inp(i.id, b, 'due', 'date'))}
         ${f(id, 'dept', '협의 부서', inp(i.id, b, 'dept', 'text', '예: 세무1과'))}
       </div>
       ${f(id, 'memo', '메모', `<textarea id="memo-${id}" data-board="${id}" data-field="memo" placeholder="협의 내용, 확인할 사항">${esc(b.memo)}</textarea>`)}
       <details class="more slim"><summary>변경 이력 (<span id="hc-${id}">${b.history.length}</span>건)</summary><ul class="plain" id="hist-${id}">${histHtml(b)}</ul></details>
-      <p class="actions tight"><button class="btn small" data-act="mail-board" data-id="${id}">메일로 전달</button><button class="btn small" data-act="unboard" data-id="${id}">현황판에서 빼기</button></p>
+      <p class="actions tight"><button class="btn small" data-act="unboard" data-id="${id}">현황판에서 빼기</button></p>
     </div>`; }).join('')}
     <div class="actions">
       <button class="btn" data-act="csv">표(CSV)로 내보내기</button>
@@ -918,8 +845,8 @@ function exportBoard() {
 function exportCsv() {
   const board = loadBoard();
   const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows = [['법령', '연결 조례', '중요도', '내용', '진행 상태', '담당자', '기한', '협의 부서', '메모'],
-    ...boardItems().map((i) => { const b = entry(board, i.id); return [i.lawName, i.ordinance, STATUS[i.grade]?.[0] || '', i.title || '', b.status, b.owner, b.due, b.dept, b.memo]; })];
+  const rows = [['법령', '연결 조례', '중요도', '내용', '진행 상태', '고른 초안', '담당자', '기한', '협의 부서', '메모'],
+    ...boardItems().map((i) => { const b = entry(board, i.id); return [i.lawName, i.ordinance, STATUS[i.grade]?.[0] || '', i.title || '', b.status, b.draft, b.owner, b.due, b.dept, b.memo]; })];
   const blob = new Blob(['﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '현황판.csv';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -935,7 +862,7 @@ function renderHelp() {
       <li><span class="step-n" aria-hidden="true">2</span><div><b>검토 화면을 위에서 아래로 읽습니다.</b><br>① 무엇이 바뀌었나 → ② 어느 조례 조문이 영향받나 → ③ 어떻게 고치나</div></li>
       <li><span class="step-n" aria-hidden="true">3</span><div><b>「AI로 조문 대조 · 초안 만들기」를 누릅니다.</b><br>30~60초 뒤 고칠 조문과 개정 초안이 나옵니다. 신구조문대비표를 복사해 한글 문서에 붙여 넣거나 Word로 내려받습니다.</div></li>
       <li><span class="step-n" aria-hidden="true">4</span><div><b>「다른 AI로 검토받기」로 초안을 한 번 더 점검합니다.</b><br>초안을 쓴 AI와 다른 회사 AI가 같은 원문으로 근거 없는 내용 · 인용 오류 · 위임 누락 · 실무 표현을 찾습니다.</div></li>
-      <li><span class="step-n" aria-hidden="true">5</span><div><b>「메일로 전달」로 담당 부서와 나누고, 「현황판에 담기」로 진행 상황을 적습니다.</b><br>메일에는 바뀐 법령 · 영향받는 조례 · 초안 · 다른 AI 검토 의견 · 현황판 메모가 담깁니다. 현황판에는 진행 상태 · 담당자 · 기한 · 메모를 적습니다.</div></li>
+      <li><span class="step-n" aria-hidden="true">5</span><div><b>진행할 초안을 골라 현황판에 기록합니다.</b><br>초안 아래 「1안으로 기록」 등을 누르면 현황판에 담기고 「고른 초안」에 적힙니다. 현황판에는 진행 상태 · 담당자 · 기한 · 메모를 적고, 바꾼 내용은 변경 이력으로 남습니다.</div></li>
     </ol>
     <h3 class="sec-h">중요도 표시</h3>
     <ul class="plain legend-list">
@@ -998,35 +925,25 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'csv') exportCsv();
   if (act === 'board-add') {
-    const d = state.detail[b.dataset.key]; const t = (d?.targets || []).find((x) => x.mst === b.dataset.ord);
-    if (d && t && !onBoard(b.dataset.id)) {
-      saveItems([...loadItems(), { id: b.dataset.id, href: lawHref(d), lawName: `${d.name} ${d.kind} 제${String(d.promulgationNo).replace(/^0+/, '')}호`, ordinance: t.name, grade: t.grade, title: `시행 ${d.enforced}`, addedAt: fmtNow() }]);
-      toast('현황판에 담았습니다.'); drawLawAI(d);
-    }
+    const d = state.detail[b.dataset.key];
+    if (addToBoard(d, b.dataset.ord, b.dataset.id)) { toast('현황판에 담았습니다.'); drawLawAI(d); }
+  }
+  if (act === 'board-draft') {
+    const d = state.detail[b.dataset.key];
+    const added = addToBoard(d, b.dataset.ord, b.dataset.id);
+    if (!onBoard(b.dataset.id)) return;
+    setBoardField(b.dataset.id, 'draft', b.dataset.v);
+    toast(`${added ? '현황판에 담고 ' : '현황판에 '}「고른 초안: ${b.dataset.v}」을 기록했습니다.`); drawLawAI(d);
   }
   if (act === 'unboard') { saveItems(loadItems().filter((i) => i.id !== b.dataset.id)); renderBoard(); toast('현황판에서 뺐습니다.'); }
   if (act === 'export') exportBoard();
   if (act === 'cross') runCross(b.dataset.mst, b.dataset.ord);
-  if (act === 'mail-open' || act === 'mail-copy') {
-    const pv = document.getElementById('mail-preview'); if (!pv) return;
-    if (act === 'mail-copy') { const ok = await copyText(pv.value); toast(ok ? '복사했습니다. 메일 본문에 붙여 넣으세요.' : '복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.', ok ? 'ok' : 'danger'); }
-    else openMail(document.getElementById('mail-to')?.value, pv.dataset.subject, pv.value);
-  }
-  if (act === 'mail-board') { const i = boardItems().find((x) => x.id === b.dataset.id); if (i) { const m = itemMail(i); openMail(mailTo(), m.subject, m.text); } }
 });
-document.addEventListener('toggle', (e) => { if (e.target.id === 'mail-box') state.mailOpen = e.target.open; }, true);
 document.addEventListener('input', (e) => {
   if (e.target.id === 'h-q') { state.home.q = e.target.value; state.home.page = 0; drawRecent(); }
 });
 document.addEventListener('change', async (e) => {
   const t = e.target;
-  if (t.id === 'mail-to') { try { localStorage.setItem(MAIL_TO, t.value.trim()); } catch { /* 저장이 막혀 있으면 넘어간다 */ } return; }
-  if (t.id === 'mail-draft') {
-    const pv = document.getElementById('mail-preview'); const ab = document.getElementById('ai-box');
-    const d = Object.values(state.detail).find((x) => x && here(x.where || `#law/${x.mst}`));
-    if (pv && d && ab) { const pick = state.pick[d.key] || d.targets[0].mst; pv.value = lawMail(d, pick, t.value).text; }
-    return;
-  }
   if (t.id === 'h-days') { state.home.days = Number(t.value); state.home.page = 0; loadRecent(); return; }
   if (t.id === 'import-file') {
     try {
@@ -1039,12 +956,8 @@ document.addEventListener('change', async (e) => {
   const bt = t.closest('[data-board]');
   if (!bt) return;
   const id = bt.dataset.board, field = bt.dataset.field;
-  const board = loadBoard(); const cur = entry(board, id);
-  if (cur[field] === bt.value) return;
-  const show = (v) => (v === '' ? '(비어 있음)' : clip(v, 40));
-  cur.history = [...cur.history, { at: fmtNow(), text: `${FIELD_LABEL[field]}: ${show(cur[field])} → ${show(bt.value)}` }];
-  cur[field] = bt.value;
-  board[id] = cur; saveBoard(board);
+  if (entry(loadBoard(), id)[field] === bt.value) return;
+  const cur = setBoardField(id, field, bt.value);
   const hist = document.getElementById(`hist-${id}`); if (hist) hist.innerHTML = histHtml(cur);
   const hc = document.getElementById(`hc-${id}`); if (hc) hc.textContent = cur.history.length;
   if (field === 'status') {
@@ -1061,7 +974,7 @@ const NEST = /「(「[^「」]+」[^「」]*)」/g;
 function glue(root) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
-    if (n.parentElement?.closest('textarea')) continue; // 메일 미리 보기 등 입력칸 글은 그대로 둔다
+    if (n.parentElement?.closest('textarea')) continue; // 입력칸 글은 그대로 둔다
     // AI 글의 「「산림보호법」 제45조의9」처럼 겹친 낫표는 개정문 관례대로 “「산림보호법」 제45조의9”로 보여 준다
     if (NEST.test(n.data)) { NEST.lastIndex = 0; n.data = n.data.replace(NEST, '“$1”'); }
     if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
