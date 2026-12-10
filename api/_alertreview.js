@@ -8,6 +8,7 @@ import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { alertDetail } from './_alerts.js';
 import { currentIndex, indexOne } from './_ordindex.js';
 import { GRADE_RANK } from './_citecheck.js';
+import { DEMOS } from './_demos.js';
 
 const GRADE_LABEL = { must: '개정 필요', review: '개정 검토', minor: '단순 변경', none: '영향 없음' };
 import { getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
@@ -28,6 +29,7 @@ export const WRITING_RULES = [
   '이번 개정과 관련 없는 조례 조문은 고치지 않습니다. 조례가 이미 개정 후 법령에 맞으면 verdict 를 「개정 불필요 가능성」으로 씁니다.',
   '법이 「조례로 정하는 바에 따라 … 할 수 있다」처럼 재량으로 정한 사항은 「반드시」, 「개정해야 한다」, 「반영 필요」처럼 단정하지 않고 「반영 검토」, 「확인 필요」로 씁니다.',
   '조례가 세부 사항을 하위 규정에 맡길 때는 「규칙으로 정한다」로 씁니다. 「대통령령」, 「시행령」, 「시행규칙」으로 정한다고 쓰지 않습니다. 조례 문안 안에 「조례로 정하는 바에 따라」를 쓰지 않습니다.',
+  '답은 짧게 씁니다. comparisons 에는 고칠 조문만 4개까지 넣고, 초안의 신구조문대비표와 개정 문안에는 바뀌는 항 · 호만 씁니다. 바뀌지 않는 부분은 「(생략)」으로 줄입니다.',
   '초안은 서로 다른 접근으로 2안을 씁니다. 개정 위치는 「제○조 중 「…」을 「…」으로 한다.」처럼 분명히 씁니다.',
 ];
 
@@ -49,20 +51,10 @@ function pickLawArticles(detail, impacts, entry) {
   return want.slice(0, MAX_LAW_ARTS);
 }
 
-export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
-  const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
-  if (!refresh) {
-    // 시연 사례: 미리 받아 둔 답(docs/서비스데이터/시연답변/<id>.json)이 있으면 바로 보여 준다. 「다시 검토」는 새로 묻는다.
-    if (demo) {
-      try {
-        const b = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'docs', '서비스데이터', '시연답변', `${demo.id}.json`), 'utf8'));
-        return { ...b.response, saved: { at: b.savedAt, storage: 'bundled', fromSaved: true } };
-      } catch { /* 없으면 새로 묻는다 */ }
-    }
-    const kept = await loadAnswer(saveKey);
-    if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
-  }
-
+// AI에게 넘길 근거(개정 전후 법령 조문·조례 조문·서버 판정)를 모은다. 초안 만들기와 교차 검토가 같은 근거를 쓴다.
+// wide: 교차 검토용. 초안이 다룬 조례 조문만 넘기는 대신 법령 조문은 길게 넘긴다(검토 AI가 잘린 원문을 보고 「근거 없음」이라 하지 않게).
+//       { ordArts: [초안에 나온 조문 번호] }
+export async function prepareReview(mst, ordMst, { name = '', demo = null, wide = null } = {}) {
   const detail = await alertDetail(mst, name, demo);
   if (detail.error) return { error: detail.error };
   // 시연 사례는 고치기 전 판의 조례를 본다
@@ -88,7 +80,13 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
   for (const c of entry.cites) if (sq(c.law).replace(/시행령$|시행규칙$/, '') === sq(family)) addOrd(c.at.article);
   const picked = ordWant.slice(0, MAX_ORD_ARTS);
   ['제1조', '제2조'].forEach((no) => { if (!picked.includes(no)) picked.push(no); });
-  const ordArts = ord.articles.filter((a) => picked.includes(a.no)); // 조문 순서대로 넘긴다
+  let ordArts = ord.articles.filter((a) => picked.includes(a.no)); // 조문 순서대로 넘긴다
+  if (wide) {
+    const focus = new Set([...(wide.ordArts || []), ...impacts.map((x) => x.at.article)]);
+    const few = ordArts.filter((a) => focus.has(a.no));
+    ordArts = few.length ? few.slice(0, 4) : ordArts.slice(0, 2);
+  }
+  const WIDE = { '법령(개정 후)': 2600, '법령(개정 전)': 1600, '조례(현행)': 900, 제개정이유: 600 };
 
   const lawLabel = (law) => `${law.name} (${law.kind} 제${String(law.promulgationNo).replace(/^0+/, '')}호, 시행 ${dotDate(law.enforced)})`;
   const chunks = [];
@@ -114,8 +112,30 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
   const deleg = detail.delegations.length ? `[조례에 맡긴 바뀐 조문]\n${detail.delegations.map((d) => `- ${d.article}(${d.title}) ${d.kind}: ${d.sentence}`).join('\n')}\n\n` : '';
   const mustNote = must ? '[서버 판정: 개정 필요]\n이 조례가 인용한 법령 조문이 삭제되었거나 다른 번호로 옮겨져, 조례의 인용이 틀어졌습니다. 이 경우는 verdict 를 「개정 필요」로 쓰고 「정비가 필요합니다」처럼 분명하게 써도 됩니다. 삭제된 내용이 다른 조문이나 새 법률로 옮겨졌는지 제개정이유와 검색된 조문에서 찾아 새 근거로 고치는 초안을 씁니다. 고칠 방향이 하나뿐이면 초안은 1안이어도 됩니다.\n\n' : '';
   const user = `${mustNote}[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
-    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, cut)}`).join('\n\n---\n\n');
+    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, wide ? WIDE[c.type] || cut : cut)}`).join('\n\n---\n\n');
 
+  return { detail, ord, impacts, must, chunks, cut, user, lawArts, item };
+}
+
+export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
+  const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
+  if (!refresh) {
+    // 시연 사례: 미리 받아 둔 답(docs/서비스데이터/시연답변/<id>.json)이 있으면 바로 보여 준다. 「다시 검토」는 새로 묻는다.
+    // 최근 개정 목록에서 들어와도 같은 법령 판 · 조례 짝이면 같은 답을 쓴다
+    const bundle = demo || DEMOS.find((x) => x.lawMst === String(mst) && x.ordMst === String(ordMst));
+    if (bundle) {
+      try {
+        const b = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'docs', '서비스데이터', '시연답변', `${bundle.id}.json`), 'utf8'));
+        return { ...b.response, saved: { at: b.savedAt, storage: 'bundled', fromSaved: true } };
+      } catch { /* 없으면 새로 묻는다 */ }
+    }
+    const kept = await loadAnswer(saveKey);
+    if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
+  }
+
+  const ctx = await prepareReview(mst, ordMst, { name, demo });
+  if (ctx.error) return { error: ctx.error };
+  const { detail, ord, impacts, must, chunks, user, lawArts, item } = ctx;
   const usedNumbers = ord.articles.map((a) => a.no);
   const check = (d) => shapeProblem(d, { minDrafts: must ? 1 : 2 }) || checkDraft(d, usedNumbers, { assert: !must });
   const r = await askAI(SYSTEM, user, check, { slots: demo ? DEMO_SLOTS : SLOTS });

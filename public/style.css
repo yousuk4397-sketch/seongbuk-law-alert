@@ -283,3 +283,17 @@ html { scroll-padding-top: 76px; }
 /* 앞에 배지처럼 글 속에 놓인 것이 있으면 첫 덩어리는 그 옆에 이어 쓰고, 둘째 덩어리부터 새 줄 */
 .cl.lead { display: inline; }
 .cl.lead::after { content: ""; display: block; }
+
+/* 다른 AI의 교차 검토 · 메일로 전달 */
+.answer.cross { border-width: 1px; border-color: var(--gray-30); }
+.cross-list li { margin-bottom: 10px; line-height: 1.65; }
+.cross-fix { display: block; color: var(--fg-2); margin-top: 2px; }
+.mail-box { margin: 4px 0 12px; }
+.mail-box > summary { list-style: none; display: inline-flex; }
+.mail-box > summary::-webkit-details-marker { display: none; }
+.mail-box > summary::after { content: " ▾"; white-space: pre; }
+.mail-box[open] > summary::after { content: " ▴"; }
+.mail-panel { border: 1px solid var(--gray-20); border-radius: var(--r-l); background: var(--gray-10); padding: 14px 16px; margin-top: 10px; max-width: 52em; }
+.mail-panel .grid-form { grid-template-columns: 2fr 1fr; margin-top: 8px; }
+.mail-panel textarea { width: 100%; font-size: 14px; line-height: 1.6; background: #fff; }
+@media (max-width: 720px) { .mail-panel .grid-form { grid-template-columns: 1fr; } }
