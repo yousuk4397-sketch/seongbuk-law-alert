@@ -312,7 +312,8 @@ const loadPinCache = () => { try { return JSON.parse(localStorage.getItem(PIN_CA
 const savePinCache = (list) => { try { localStorage.setItem(PIN_CACHE, JSON.stringify(list)); } catch { /* 저장이 막혀 있으면 넘어간다 */ } };
 const pinCandidates = () => { const days = new Set(dayList(PIN_DAYS)); return [...state.changes.values()].filter((a) => days.has(a.day) && (a.relation === 'direct' || a.upcoming)); };
 const heavyTargets = (d) => (d.targets || []).filter((t) => t.grade === 'must' || t.grade === 'review').map((t) => ({ mst: t.mst, grade: t.grade }));
-const boardDone = (mst, targets) => { const b = loadBoard(); return targets.length > 0 && targets.every((t) => b[`${mst}|${t.mst}`]?.status === '검토 완료'); };
+// 현황판에 실제로 담긴 항목만 본다(「현황판에서 빼기」를 해도 진행 상태 기록은 남아 있으므로)
+const boardDone = (mst, targets) => { const b = loadBoard(); return targets.length > 0 && targets.every((t) => onBoard(`${mst}|${t.mst}`) && entry(b, `${mst}|${t.mst}`).status === '검토 완료'); };
 function pinEntry(a, d) {
   const g = gradeOfDetail(d);
   if (!(g === 'must' || (a.upcoming && g === 'review'))) return null;
@@ -352,7 +353,7 @@ const dday = (dot) => {
 };
 function pinCard(x) {
   const b = loadBoard();
-  const st = x.targets.map((t) => `${x.mst}|${t.mst}`).filter((id) => onBoard(id) || b[id]).map((id) => entry(b, id).status);
+  const st = x.targets.map((t) => `${x.mst}|${t.mst}`).filter((id) => onBoard(id)).map((id) => entry(b, id).status);
   const dd = x.upcoming ? dday(x.enforced) : '';
   return `<a class="recent-card pin-card" href="${lawHref(x)}" data-mst="${esc(x.mst)}">
     <div class="recent-top">${badge(x.grade)}${x.upcoming ? tag(`시행 예정${dd ? ` · ${dd}` : ''}`) : ''}${st.length ? `<span class="t3">현황판</span>${progChip(st[0])}` : '<span class="t3">현황판에 아직 없음</span>'}${x.cached ? '<span class="t3">지난번 확인 기준 · 다시 확인 중</span>' : ''}</div>
