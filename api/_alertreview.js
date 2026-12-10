@@ -113,7 +113,7 @@ export async function prepareReview(mst, ordMst, { name = '', demo = null, wide 
   const user = `${mustNote}[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
     chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, wide ? WIDE[c.type] || cut : cut)}`).join('\n\n---\n\n');
 
-  return { detail, ord, impacts, must, chunks, cut, user, lawArts };
+  return { detail, ord, impacts, must, chunks, cut, user, lawArts, item };
 }
 
 export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
@@ -134,7 +134,7 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
 
   const ctx = await prepareReview(mst, ordMst, { name, demo });
   if (ctx.error) return { error: ctx.error };
-  const { detail, ord, impacts, must, chunks, user, lawArts } = ctx;
+  const { detail, ord, impacts, must, chunks, user, lawArts, item } = ctx;
   const usedNumbers = ord.articles.map((a) => a.no);
   const check = (d) => shapeProblem(d, { minDrafts: must ? 1 : 2 }) || checkDraft(d, usedNumbers, { assert: !must });
   const r = await askAI(SYSTEM, user, check, { slots: demo ? DEMO_SLOTS : SLOTS });
