@@ -53,6 +53,85 @@ const isDiscretion = (v) => /재량/.test(String(v || ''));
 const levelKind = (level) => (level === 'warn' ? 'review' : level === 'check' ? 'check' : 'same');
 const gradeKind = (x) => (x.grade ? (x.grade === 'none' ? 'same' : x.grade) : levelKind(x.level)); // 서버가 정한 중요도
 
+/* ---------- 조사 고르기(받침): 「제29조」가 · 「제1항」이 ---------- */
+// 숫자는 읽는 소리로 본다: 영(ㅇ) 일(ㄹ) 이 삼(ㅁ) 사 오 육(ㄱ) 칠(ㄹ) 팔(ㄹ) 구, 10·100·1000(십·백·천)은 받침 있음
+function lastSound(word) {
+  const t = String(word || '').replace(/[」』)\]"”’'\s]+$/, '');
+  const ch = t.slice(-1);
+  if (/\d/.test(ch)) {
+    const n = t.match(/\d+$/)[0];
+    if (n !== '0' && /0$/.test(n)) return { batchim: true, rieul: false };
+    return { batchim: [true, true, false, true, false, false, true, true, true, false][Number(ch)], rieul: ['1', '7', '8'].includes(ch) };
+  }
+  const c = ch.charCodeAt(0) - 0xAC00;
+  if (c < 0 || c > 11171) return { batchim: false, rieul: false };
+  return { batchim: c % 28 !== 0, rieul: c % 28 === 8 };
+}
+// pair: '이/가' '을/를' '은/는' '과/와' '으로/로'(앞이 받침 있을 때 / 없을 때)
+function josa(word, pair) {
+  const [a, b] = pair.split('/');
+  const { batchim, rieul } = lastSound(word);
+  if (pair === '으로/로') return `${word}${batchim && !rieul ? a : b}`;
+  return `${word}${batchim ? a : b}`;
+}
+
+/* ---------- ② 영향 판정을 담당자 말로: 왜 고쳐야 하나 · 할 일 ---------- */
+// 판정(서버 규칙)은 그대로 두고, 판정 종류(status)마다 결론 문장만 만든다
+function citeParts(cited) {
+  const m = String(cited || '').match(/(제\d+조(?:의\d+)?)(?:제(\d+)항)?(제\d+호(?:의\d+)?)?(?:\s*\(기준 숫자\))?\s*$/);
+  return m ? { art: m[1], para: m[2] ? `제${m[2]}항` : '', ho: m[3] || '' } : { art: '', para: '', ho: '' };
+}
+function explain(x, d) {
+  const s = String(x.status || '');
+  const { art, para, ho } = citeParts(x.cited);
+  const ref = `「${art}${para}${ho}」`;
+  const refA = `「${art}」`;
+  const deleted = new Set((d?.changed || []).filter((c) => c.kind === '삭제').map((c) => c.article));
+  // 조만 인용했든 항까지 인용했든, 법 조문이 통째로 삭제되었으면 같은 말로
+  if (/조가 삭제됨/.test(s) || (art && deleted.has(art) && /항 없어짐|항 내용 바뀜/.test(s))) {
+    return { why: `인용한 법 ${josa(refA, '이/가')} 통째로 삭제되었습니다.`, todo: '삭제된 내용이 옮겨 간 새 근거 조문을 찾아 인용을 고치세요.', deleted: art };
+  }
+  let m;
+  if ((m = s.match(/조 번호 이동 \((.+) → (.+)\)/))) return { why: `인용한 ${josa(`「${m[1]}」`, '이/가')} ${josa(`「${m[2]}」`, '으로/로')} 옮겨졌습니다.`, todo: `인용을 ${josa(`「${m[2]}」`, '으로/로')} 고치세요.` };
+  if (x.movedTo) {
+    const to = `「${art}제${x.movedTo}항${ho}」`;
+    return { why: `인용한 ${ref}의 내용이 ${josa(`「제${x.movedTo}항」`, '으로/로')} 옮겨졌습니다. 지금 ${ref}에는 다른 내용이 있습니다.`, todo: `인용을 ${josa(to, '으로/로')} 고치세요.` };
+  }
+  if (/항 없어짐/.test(s)) return { why: `인용한 ${josa(ref, '이/가')} 개정 후 없어졌습니다.`, todo: '옮겨 간 곳이나 새 근거를 찾아 인용을 고치세요.' };
+  if (/조례 위임 없어짐/.test(s)) return { why: `법 ${ref}에서 「조례로 정한다」는 위임 문장이 빠졌습니다.`, todo: '이 위임을 근거로 조례가 정한 내용을 정비(삭제 등)할지 검토하세요.' };
+  if (/기준/.test(s)) {
+    const q = String(x.suggestion || '').match(/조례에 적힌 (.+?)은 개정 전 기준입니다\.(?: 개정 후 기준은 (.+?)입니다\.)?/);
+    const old = q?.[1] || '옛 기준'; const now = q?.[2];
+    const why = now ? `법의 기준이 ${old}에서 ${josa(now, '으로/로')} 바뀌었는데, 조례에는 ${josa(old, '이/가')} 그대로 있습니다.` : `법에서 ${old} 기준이 빠졌는데, 조례에는 그대로 있습니다.`;
+    const todo = /할\s*수\s*있다|인용하지 않은/.test(s + (x.suggestion || '')) ? '법이 「할 수 있다」로 정한 기준이라, 조례 기준을 바꿀지 검토하세요.'
+      : x.grade === 'must' ? '조례의 기준 숫자를 법에 맞게 고치세요.' : '조례의 기준 숫자를 고칠지 검토하세요.';
+    return { why, todo };
+  }
+  if (/항 내용 바뀜|크게 바뀜/.test(s)) return { why: `인용한 ${ref}의 내용이 크게 바뀌었습니다.`, todo: '조례 문장이 바뀐 법과 맞는지 읽어 보고 고칠지 정하세요.' };
+  if (/일부 바뀜/.test(s)) {
+    return x.grade === 'review'
+      ? { why: `인용한 ${ref}의 문구가 꽤 바뀌었습니다.`, todo: '조례 문장이 바뀐 법과 맞는지 읽어 보고 고칠지 정하세요.' }
+      : { why: `인용한 ${ref}의 문구만 조금 바뀌었습니다.`, todo: '인용 취지가 그대로인지만 확인하세요.' };
+  }
+  if (/인용한 항 확인/.test(s)) return { why: `조례가 법 개정 뒤에 고쳐졌지만, 조례 문장이 개정 전 ${ref} 내용과 더 비슷합니다.`, todo: '바뀐 법에 맞게 인용했는지 확인하세요.' };
+  if (/개정 뒤 조례가 고쳐짐/.test(s)) return { why: `조례가 이번 법 개정 뒤에 고쳐졌고, 인용한 ${josa(refA, '이/가')} 이번에 바뀌었습니다.`, todo: '바뀐 법에 맞게 고쳐졌는지 확인하세요.' };
+  if (/확인 필요/.test(s)) return { why: `개정 전 조문에서 ${josa(ref, '을/를')} 찾지 못했습니다.`, todo: '법제처 원문으로 인용이 맞는지 확인하세요.' };
+  return { why: String(x.suggestion || x.status || ''), todo: '' };
+}
+const atText = (x) => `${x.at.article}${x.at.title ? `(${x.at.title})` : ''}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}`;
+const KIND_RANK = { must: 0, review: 1, check: 2, minor: 2, same: 3, none: 3 };
+// 조례별로 묶고(가장 무거운 판정의 조례부터), 조례 안에서는 무거운 판정 → 조문 번호 순
+function sortImpacts(list) {
+  const artNo = (a) => { const m = String(a).match(/제(\d+)조(?:의(\d+))?/); return m ? Number(m[1]) * 1000 + Number(m[2] || 0) : 0; };
+  const rank = (x) => KIND_RANK[gradeKind(x)] ?? 3;
+  const groups = new Map();
+  for (const x of list) { const k = x.ordinance.mst; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+  return [...groups.values()]
+    .map((g) => g.sort((a, b) => rank(a) - rank(b) || artNo(a.at.article) - artNo(b.at.article) || String(a.at.paragraph).localeCompare(String(b.at.paragraph))))
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].ordinance.name.localeCompare(b[0].ordinance.name))
+    .flat();
+}
+
 /* ---------- 신구조문대비표 복사·Word 내려받기 ---------- */
 const KEEP = /^(?:\((?:생\s*략|현행과\s*같음|신\s*설)\)|<\s*신\s*설\s*>)$/;
 const tokens = (s) => String(s || '').match(/\((?:생\s*략|현행과\s*같음|신\s*설)\)|<\s*신\s*설\s*>|\S+|\s+/g) || [];
@@ -279,11 +358,12 @@ function recentLine(d) {
   if (!d) return { kind: null, text: '성북구 조례 영향을 확인하는 중…' };
   if (d.error) return { kind: 'check', text: '자세한 내용을 가져오지 못했습니다. 눌러서 다시 확인하세요.' };
   const g = gradeOfDetail(d);
-  const first = (grade) => d.impacts.find((x) => (x.grade || '') === grade);
-  if (g === 'must') { const x = first('must'); return { kind: 'must', text: `${short(x.ordinance.name)} ${x.at.article}: ${x.suggestion}` }; }
+  // 가장 무거운 판정 한 곳의 결론(왜 고쳐야 하나)을 한 줄로
+  const line = (x) => `${short(x.ordinance.name)} ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: ${explain(x, d).why}`;
+  if (g === 'must') { const x = sortImpacts(d.impacts.filter((y) => y.grade === 'must'))[0]; return { kind: 'must', text: line(x) }; }
   if (g === 'review') {
-    const x = first('review');
-    if (x) return { kind: 'review', text: `${short(x.ordinance.name)} ${x.at.article}: ${x.suggestion}` };
+    const x = sortImpacts(d.impacts.filter((y) => y.grade === 'review'))[0];
+    if (x) return { kind: 'review', text: line(x) };
     const dl = d.delegations.find((y) => y.grade === 'review');
     return { kind: 'review', text: `법령이 조례에 맡긴 조문(${dl?.article || ''})이 ${dl?.kind === '신설' ? '새로 생겼습니다' : '바뀌었습니다'}. 성북구 조례에 정할 사항이 있는지 검토하세요.` };
   }
@@ -495,12 +575,32 @@ async function renderLaw(mst, name = '', demoId = '') {
   const changed = d.changed.length
     ? `${legend}${d.changed.map((c) => `<details class="more slim"><summary>${esc(c.article)}${c.title ? `(${esc(c.title)})` : ''} ${tag(c.kind)}${c.movedFrom ? ` ${tag(`${c.movedFrom}에서 옮겨 옴`)}` : ''}</summary>${c.diff ? `<div class="cols"><div><p class="col-h">바뀌기 전</p><div class="law-text">${segHtml(c.diff.before) || '(없음)'}</div></div><div><p class="col-h">바뀐 후</p><div class="law-text">${segHtml(c.diff.after)}</div></div></div>` : '<p class="t3">조문이 많아 비교는 법제처 원문에서 보세요.</p>'}</details>`).join('')}`
     : '<p class="t3">법제처가 이번 판에서 바뀐 것으로 표시한 조문이 없습니다(제목·부칙만 바뀐 개정일 수 있습니다).</p>';
-  const impRow = (x) => `<tr><td><strong>${esc(short(x.ordinance.name))}</strong><br>${esc(x.at.article)}${x.at.title ? `(${esc(x.at.title)})` : ''}${x.at.paragraph ? ` ${esc(x.at.paragraph)}` : ''}<br><span class="t3">「${esc(x.cited)}」를 가리킴</span></td><td>${badge(gradeKind(x))}</td><td>${esc(x.suggestion)}
-      <details class="more slim"><summary>조례 문장과 개정 전후</summary><p class="kv"><b>조례</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}${x.after ? `<p class="kv"><b>${esc(x.after.label)}</b> ${esc(x.after.text)}</p>` : ''}${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)}</p>` : ''}</details></td></tr>`;
-  // 화면이 길어지지 않게: 중요한 것부터 5곳만 보이고 나머지는 접는다(서버가 중요도 순으로 보낸다)
+  // ② 조문마다 결론 카드: 판정 · 조례 조문 → 왜 고쳐야 하나(굵게) → 할 일 → 시행일. 원문은 「원문 보기」로 접는다.
+  const impCard = (x) => {
+    const e = explain(x, d);
+    const k = gradeKind(x);
+    const afterText = e.deleted && (!x.after || /^\(없음\)$/.test(x.after.text)) ? `${e.deleted} 삭제` : x.after?.text;
+    const afterLabel = e.deleted && x.after ? x.after.label.replace(/ 제\d+항.*$/, '') : x.after?.label;
+    return `<article class="imp-card k-${k}">
+      <p class="imp-top">${badge(k)}<span class="imp-where"><b>${esc(short(x.ordinance.name))}</b> <span class="nobr">${esc(atText(x))}</span></span></p>
+      <p class="imp-why">${esc(e.why)}</p>
+      ${e.todo ? `<p class="imp-do"><span class="imp-k">할 일</span>${esc(e.todo)}</p>` : ''}
+      <p class="imp-meta">${esc(josa(`「${x.cited}」`, '을/를'))} 가리킴 · 시행 ${esc(d.enforced)}${d.upcoming ? ' · <b>시행 예정</b>' : ''}</p>
+      <details class="more slim"><summary>원문 보기</summary>
+        <p class="kv"><b>조례 문장</b> ${esc(x.snippet)} · <a href="${esc(x.ordinance.link)}" target="_blank" rel="noopener">조례 원문</a></p>
+        ${x.before ? `<p class="kv"><b>${esc(x.before.label)}</b> ${esc(x.before.text)}</p>` : ''}
+        ${x.after ? `<p class="kv"><b>${esc(afterLabel)}</b> ${esc(afterText)}</p>` : ''}
+        ${x.moved ? `<p class="kv"><b>${esc(x.moved.label)}</b> ${esc(x.moved.text)}</p>` : ''}
+      </details>
+    </article>`;
+  };
+  // 화면이 길어지지 않게: 무거운 것부터 5곳만 보이고 나머지는 접는다
   const SHOW = 5;
-  const tableOf = (list) => `<div class="table-wrap"><table class="plain2"><thead><tr><th>성북구 조례</th><th>판정</th><th>검토 방향</th></tr></thead><tbody>${list.map(impRow).join('')}</tbody></table></div>`;
-  const rows = d.impacts.length ? tableOf(d.impacts.slice(0, SHOW)) + (d.impacts.length > SHOW ? `<details class="more"><summary>나머지 ${d.impacts.length - SHOW}곳 더 보기</summary>${tableOf(d.impacts.slice(SHOW))}</details>` : '') : '';
+  const imps = sortImpacts(d.impacts);
+  const cnt = (g) => imps.filter((x) => gradeKind(x) === g).length;
+  const impSum = imps.length ? `<p class="imp-sum">성북구 조례 <b>${new Set(imps.map((x) => x.ordinance.mst)).size}개</b>, <b>${imps.length}곳</b>${[['must', '개정 필요'], ['review', '개정 검토'], ['minor', '단순 변경'], ['check', '확인 필요']].filter(([g]) => cnt(g)).map(([g, t]) => ` · ${t} ${cnt(g)}곳`).join('')}</p>` : '';
+  const cards = (list) => `<div class="imp-list">${list.map(impCard).join('')}</div>`;
+  const rows = imps.length ? cards(imps.slice(0, SHOW)) + (imps.length > SHOW ? `<details class="more"><summary>나머지 ${imps.length - SHOW}곳 더 보기</summary>${cards(imps.slice(SHOW))}</details>` : '') : '';
   const deleg = d.delegations.length ? `<div class="callout"><span class="q-k">법령이 조례에 맡긴 조문이 바뀌었습니다</span>조례가 직접 가리키지 않아도 새로 정할 사항이 생겼을 수 있습니다.${(() => { const li = (x) => `<li>${x.grade ? `${badge(x.grade)} ` : ''}<b class="nobr">${esc(x.article)}${x.title ? `(${esc(x.title)})` : ''}</b><span class="deleg-s">${esc(x.sentence)}</span></li>`; return `<ul class="plain">${d.delegations.slice(0, 3).map(li).join('')}</ul>${d.delegations.length > 3 ? `<details class="more slim"><summary>${d.delegations.length - 3}개 더 보기</summary><ul class="plain">${d.delegations.slice(3).map(li).join('')}</ul></details>` : ''}`; })()}</div>` : '';
   // 법제처 개정 이유: 「◇ 개정이유 … 것임. ◇ 주요내용 …」 → 개정이유 첫 문장만(길면 줄임). 전문은 맨 아래 기술 정보에.
   // 「개정이유 및 주요내용」「제정이유」「제·개정이유」 모두 한 덩어리 제목으로 보고 뗀다.
@@ -521,7 +621,7 @@ async function renderLaw(mst, name = '', demoId = '') {
       ${reason ? `<p class="reason"><span class="q-k">개정 이유</span>${esc(reason)}</p>${reasonMore}` : ''}
       <details class="more"><summary>바뀐 조문 ${d.changed.length}개 보기</summary>${changed}</details>`)}
     ${stepBlock(2, '어느 조례가 영향받나', `
-      ${rows ? `<p class="t2 tight">조례가 가리키는 법령 조문이 이번에 바뀌었는지 맞춰 보았습니다(서버가 규칙으로 비교, AI 아님).</p>${rows}` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
+      ${rows ? `${impSum}${rows}<p class="t3">조례가 가리키는 법령 조문이 이번에 바뀌었는지 서버가 규칙으로 맞춰 본 결과입니다(AI 아님).</p>` : '<p class="t2">이번에 바뀐 조문을 직접 가리키는 성북구 조례 조문은 없습니다.</p>'}
       ${deleg}`)}
     ${stepBlock(3, '어떻게 고치나', '<div id="ai-box"></div>', 'step3')}
     ${demo ? `<div class="callout"><span class="q-k">현재 상태</span>${esc(demo.actual)} <a href="${esc(demo.actualLink)}" target="_blank" rel="noopener">조례 원문</a></div>` : ''}
@@ -658,7 +758,7 @@ function lawMail(d, pick, which) {
     `○ 바뀐 법령: ${d.name} ${no} (${d.changeType}, 공포 ${d.promulgated}, 시행 ${d.enforced})`,
     `○ 영향받는 조례: ${t.name || ''}${grade ? ` — ${grade}` : ''}`,
   ];
-  if (imp.length) out.push('○ 조례 인용 점검(서버 판정):', ...imp.slice(0, 5).map((x) => `  - ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}`), ...(imp.length > 5 ? [`  - 그 밖에 ${imp.length - 5}곳`] : []));
+  if (imp.length) out.push('○ 조례 인용 점검(서버 판정):', ...sortImpacts(imp).slice(0, 5).map((x) => { const e = explain(x, d); return `  - [${STATUS[gradeKind(x)]?.[0] || ''}] ${atText(x)}: ${e.why}${e.todo ? ` → 할 일: ${e.todo}` : ''}`; }), ...(imp.length > 5 ? [`  - 그 밖에 ${imp.length - 5}곳`] : []));
   if ((d.delegations || []).length) out.push('○ 법령이 조례에 맡긴 조문 중 바뀐 것:', ...d.delegations.slice(0, 3).map((x) => `  - ${x.article}${x.title ? `(${x.title})` : ''}: ${x.sentence}`));
   out.push(...reviewMail(state.review[key], state.cross[key], which), ...boardMail(`${d.mst}|${pick}`), `○ 자세히 보기: ${siteLink(lawHref(d))}`, ...MAIL_END);
   return { subject: `[법령 개정 검토] ${d.name} 개정 → ${short(t.name || '')}${grade ? ` (${grade})` : ''}`, text: out.join('\n'), kind: 'law', key: d.key, pick };
