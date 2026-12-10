@@ -21,6 +21,7 @@ export default async function handler(req, res) {
     }
     send(res, 200, await reviewAlert(String(mst), String(ordinance), { refresh: !!refresh, name: String(name || '').slice(0, 120), demo }));
   } catch (e) {
-    send(res, 200, { error: e.reasonText || '검토하지 못했습니다.' });
+    // 미리보기 배포에서만 원인을 함께 돌려준다(실제 사이트에는 내부 정보를 내보이지 않는다)
+    send(res, 200, { error: e.reasonText || '검토하지 못했습니다.', ...(process.env.VERCEL_ENV === 'production' ? {} : { debug: String(e?.stack || e).slice(0, 800) }) });
   }
 }
