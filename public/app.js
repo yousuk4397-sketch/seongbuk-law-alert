@@ -687,14 +687,19 @@ async function copyText(text) { return copyRich(`<div style="white-space:pre-wra
 async function openMail(to, subject, text) {
   const addr = String(to || '').split(/[,;\s]+/).filter(Boolean).map((x) => encodeURIComponent(x).replace(/%40/g, '@')).join(',');
   const make = (body) => `mailto:${addr}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  text = String(text).replace(/\u2060/g, '');
   let url = make(text);
   const copied = await copyText(text);
   let cut = false;
   if (url.length > 1900) {
+    // 길면 「○」 줄의 앞부분만 모은 요약을 넣고, 전체 내용은 붙여 넣게 한다(링크 줄은 자르지 않는다)
     cut = true;
-    const tail = `\n…\n\n(전체 내용은 복사해 두었습니다. 여기에 붙여 넣으세요: Ctrl+V)`;
-    const ls = text.split('\n'); let n = ls.length;
-    do { n--; url = make(ls.slice(0, n).join('\n') + tail); } while (url.length > 1900 && n > 3);
+    const ls = text.split('\n');
+    const brief = [ls[0], '', ...ls.filter((x) => /^○/.test(x)).map((x) => (/^○ 자세히 보기/.test(x) ? x : clip(x, 60)))];
+    const tail = ['', '(초안 등 전체 내용은 복사해 두었습니다. 여기에 붙여 넣으세요: Ctrl+V)'];
+    let n = brief.length;
+    url = make([...brief, ...tail].join('\n'));
+    while (url.length > 1900 && n > 3) { n--; url = make([...brief.slice(0, n).filter((x) => !/^○ 자세히 보기/.test(x)), ...brief.filter((x) => /^○ 자세히 보기/.test(x)), ...tail].join('\n')); }
   }
   const a = document.createElement('a'); a.href = url; document.body.appendChild(a); a.click(); a.remove();
   toast(cut ? (copied ? '메일 쓰기 창을 열었습니다. 내용이 길어 앞부분만 넣었으니, 복사해 둔 전체 내용을 붙여 넣으세요.' : '메일 쓰기 창을 열었습니다. 내용이 길어 앞부분만 넣었습니다.') : '메일 쓰기 창을 열었습니다. 내용을 확인하고 보내세요.');
@@ -907,6 +912,7 @@ const NEST = /「(「[^「」]+」[^「」]*)」/g;
 function glue(root) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.parentElement?.closest('textarea')) continue; // 메일 미리 보기 등 입력칸 글은 그대로 둔다
     // AI 글의 「「산림보호법」 제45조의9」처럼 겹친 낫표는 개정문 관례대로 “「산림보호법」 제45조의9”로 보여 준다
     if (NEST.test(n.data)) { NEST.lastIndex = 0; n.data = n.data.replace(NEST, '“$1”'); }
     if (GLUE.test(n.data)) { GLUE.lastIndex = 0; n.data = n.data.replace(GLUE, '$1\u2060'); }
