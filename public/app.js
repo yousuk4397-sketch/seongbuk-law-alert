@@ -208,7 +208,7 @@ async function renderHome() {
     <h3 class="sec-h" id="recent">최근 법령 개정 <span class="t3">법제처에서 매일 확인</span></h3>
     <p class="t2 tight">성북구 조례가 인용하는 법령 550여 개와 그 시행령 · 시행규칙이 바뀌면 여기에 나타납니다.</p>
     <div class="filters">
-      <label class="inline">기간 <select id="h-days">${[[3, '최근 3일'], [7, '최근 7일'], [14, '최근 14일'], [30, '최근 30일']].map(([d, t]) => `<option value="${d}"${d === state.home.days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="inline">기간 <select id="h-days">${[[3, '최근 3일'], [7, '최근 7일'], [14, '최근 14일'], [30, '최근 30일'], [60, '최근 60일']].map(([d, t]) => `<option value="${d}"${d === state.home.days ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="inline">찾기 <input type="search" id="h-q" value="${esc(state.home.q)}" placeholder="법령 · 조례 이름" class="small-input"></label>
     </div>
     <div class="chips grade-chips" id="grade-chips" role="group" aria-label="중요도"></div>
@@ -782,7 +782,7 @@ function renderHelp() {
     <h2>사용 방법</h2>
     <p class="lede">법령이 바뀌면, 고쳐야 할 수 있는 성북구 조례 조문과 개정 초안을 알려 줍니다.</p>
     <ol class="how">
-      <li><span class="step-n" aria-hidden="true">1</span><div><b>검토 목록에서 개정을 고릅니다.</b><br>「최근 법령 개정」은 법제처에서 매일 확인한 개정입니다. 기간(최근 3일~30일)과 중요도로 좁혀 봅니다.</div></li>
+      <li><span class="step-n" aria-hidden="true">1</span><div><b>검토 목록에서 개정을 고릅니다.</b><br>「최근 법령 개정」은 법제처에서 매일 확인한 개정입니다. 기간(최근 3일~60일)과 중요도로 좁혀 봅니다.</div></li>
       <li><span class="step-n" aria-hidden="true">2</span><div><b>검토 화면을 위에서 아래로 읽습니다.</b><br>① 무엇이 바뀌었나 → ② 어느 조례 조문이 영향받나 → ③ 어떻게 고치나</div></li>
       <li><span class="step-n" aria-hidden="true">3</span><div><b>「AI로 조문 대조 · 초안 만들기」를 누릅니다.</b><br>30~60초 뒤 고칠 조문과 개정 초안이 나옵니다. 신구조문대비표를 복사해 한글 문서에 붙여 넣거나 Word로 내려받습니다.</div></li>
       <li><span class="step-n" aria-hidden="true">4</span><div><b>「다른 AI로 검토받기」로 초안을 한 번 더 점검합니다.</b><br>초안을 쓴 AI와 다른 회사 AI가 같은 원문으로 근거 없는 내용 · 인용 오류 · 위임 누락 · 실무 표현을 찾습니다.</div></li>
