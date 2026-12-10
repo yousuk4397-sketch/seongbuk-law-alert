@@ -658,7 +658,7 @@ function lawMail(d, pick, which) {
   ];
   if (imp.length) out.push('○ 조례 인용 점검(서버 판정):', ...imp.slice(0, 5).map((x) => `  - ${x.at.article}${x.at.paragraph ? ` ${x.at.paragraph}` : ''}: 「${x.cited}」 → ${x.status}. ${x.suggestion}`), ...(imp.length > 5 ? [`  - 그 밖에 ${imp.length - 5}곳`] : []));
   if ((d.delegations || []).length) out.push('○ 법령이 조례에 맡긴 조문 중 바뀐 것:', ...d.delegations.slice(0, 3).map((x) => `  - ${x.article}${x.title ? `(${x.title})` : ''}: ${x.sentence}`));
-  out.push(...reviewMail(state.review[key], state.cross[key], which), ...boardMail(`${d.mst}|${pick}`), `○ 자세히 보기: ${siteLink(`#law/${d.mst}`)}`, ...MAIL_END);
+  out.push(...reviewMail(state.review[key], state.cross[key], which), ...boardMail(`${d.mst}|${pick}`), `○ 자세히 보기: ${siteLink(lawHref(d))}`, ...MAIL_END);
   return { subject: `[법령 개정 검토] ${d.name} 개정 → ${short(t.name || '')}${grade ? ` (${grade})` : ''}`, text: out.join('\n'), kind: 'law', key: d.key, pick };
 }
 // 현황판에서 보내는 메일(인수인계 · 부서 협의)
@@ -713,7 +713,8 @@ const fmtNow = () => new Date().toLocaleString('ko-KR', { hour12: false });
 const ITEMS = 'seongbuk-board-items';
 const loadItems = () => { try { return JSON.parse(localStorage.getItem(ITEMS)) || []; } catch { return []; } };
 const saveItems = (list) => { try { localStorage.setItem(ITEMS, JSON.stringify(list)); } catch { toast('이 브라우저에 저장하지 못했습니다.', 'danger'); } };
-const boardItems = () => loadItems();
+// 예전에 담은 항목은 주소에 법령 이름이 없어 다시 열 때 법령을 찾지 못한다 → 「○○법 법률 제N호」에서 이름을 떼어 붙인다
+const boardItems = () => loadItems().map((i) => (/^#law\/\d+$/.test(i.href || '') ? { ...i, href: lawHref({ mst: i.href.slice(5), name: String(i.lawName || '').replace(/\s+\S+\s+제\d+호$/, '') }) } : i));
 const onBoard = (id) => boardItems().some((i) => i.id === id);
 // 진행 상태 표시: 카드 제목 옆 칩과 현황판 맨 위 요약. 진행 상태를 바꾸면 바로 다시 그린다.
 const progKind = (st) => ({ '확인 전': 'p0', '검토 중': 'p1', '부서 협의 중': 'p1', '개정안 작성 중': 'p2', '검토 완료': 'p3' }[st] || 'p0');
@@ -808,7 +809,7 @@ async function route() {
   if ((m = h.match(/^#case\/([^/]+)(?:\/(.+))?/))) await renderCase(decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]));
   else if ((m = h.match(/^#law\/(\d+)(?:\/(.+))?/))) await renderLaw(m[1], m[2] ? decodeURIComponent(m[2]) : '');
   else if ((m = h.match(/^#demo\/([\w-]+)/))) {
-    try { const d = (await loadDemos()).find((x) => x.id === m[1]); location.replace(d ? `#law/${d.lawMst}` : '#/'); } catch (e) { view.innerHTML = `${back}<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
+    try { const d = (await loadDemos()).find((x) => x.id === m[1]); location.replace(d ? lawHref({ mst: d.lawMst, name: d.lawName }) : '#/'); } catch (e) { view.innerHTML = `${back}<div class="notice danger"><strong>불러오지 못했습니다.</strong>${esc(e.message)}</div>`; }
   }
   else if (h.startsWith('#board')) await renderBoard();
   else if (h.startsWith('#help')) renderHelp();
@@ -845,7 +846,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'board-add') {
     const d = state.detail[b.dataset.key]; const t = (d?.targets || []).find((x) => x.mst === b.dataset.ord);
     if (d && t && !onBoard(b.dataset.id)) {
-      saveItems([...loadItems(), { id: b.dataset.id, href: d.where || `#law/${d.mst}`, lawName: `${d.name} ${d.kind} 제${String(d.promulgationNo).replace(/^0+/, '')}호`, ordinance: t.name, grade: t.grade, title: `시행 ${d.enforced}`, addedAt: fmtNow() }]);
+      saveItems([...loadItems(), { id: b.dataset.id, href: lawHref(d), lawName: `${d.name} ${d.kind} 제${String(d.promulgationNo).replace(/^0+/, '')}호`, ordinance: t.name, grade: t.grade, title: `시행 ${d.enforced}`, addedAt: fmtNow() }]);
       toast('현황판에 담았습니다.'); drawLawAI(d);
     }
   }
