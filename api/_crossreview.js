@@ -53,7 +53,7 @@ export function draftsText(result) {
   const one = (d, i) => [
     `### ${t(d.title, 80) || `${i + 1}안`}`,
     `개정 위치: ${t(d.position, 400)}`,
-    `개정 문안:\n${t(d.amendment, 1500)}`,
+    `개정 문안:\n${t(d.amendment, 900)}`,
     `신구조문대비표:\n${(Array.isArray(d.table) ? d.table : []).slice(0, 6).map((r) => `- 현행: ${t(r.current, 400)}\n  개정안: ${t(r.proposed, 400)}`).join('\n')}`,
     `개정 이유: ${t(d.reason, 300)}`,
   ].join('\n');
@@ -63,12 +63,21 @@ export function draftsText(result) {
 export async function crossReview(mst, ordMst, { name = '', demoId = '', drafter = '', result } = {}) {
   if (!(result?.drafts || []).length) return { error: '검토할 초안이 없습니다.' };
   const demo = demoId ? getDemo(demoId) : null;
-  const ctx = await prepareReview(mst, ordMst, { name, demo });
+  const mentioned = JSON.stringify((result.drafts || []).map((d) => [d.position, (d.table || []).map((r) => r.current)])).match(/제\d+조(?:의\d+)?/g) || [];
+  const ctx = await prepareReview(mst, ordMst, { name, demo, wide: { ordArts: [...new Set(mentioned)] } });
   if (ctx.error) return { error: ctx.error };
   const user = `${ctx.user}\n\n${draftsText(result)}`;
   const skip = ['Claude', 'Groq', 'Gemini'].includes(drafter) ? [drafter] : [];
-  const r = await askAI(CROSS_SYSTEM, user, crossProblem, { slots: SLOTS, skip, schema: CROSS_SCHEMA });
-  if (!r.ok) return { source: 'none', drafter, attempts: r.attempts, reason: `초안을 쓴 AI(${drafter || '알 수 없음'})를 뺀 다른 AI가 응답하지 못했습니다. 잠시 뒤 다시 눌러 보세요.` };
+  let r = await askAI(CROSS_SYSTEM, user, crossProblem, { slots: SLOTS, skip, schema: CROSS_SCHEMA, retry: true });
+  let self = false;
+  // 다른 회사 AI가 모두 응답하지 못하면, 초안을 쓴 AI에게 초안 만들 때와 따로(새 요청으로) 검토를 맡기고 그 사실을 밝힌다
+  if (!r.ok && skip.length) {
+    const left = { Claude: 30000, Groq: 20000, Gemini: 20000 };
+    const again = await askAI(CROSS_SYSTEM, user, crossProblem, { slots: left, skip: ['Claude', 'Groq', 'Gemini'].filter((x) => x !== drafter), schema: CROSS_SCHEMA });
+    r = { ...again, attempts: [...r.attempts, ...again.attempts] };
+    self = again.ok;
+  }
+  if (!r.ok) return { source: 'none', drafter, attempts: r.attempts, reason: '검토할 AI가 응답하지 못했습니다. 잠시 뒤 다시 눌러 보세요.' };
   const ids = new Map(ctx.chunks.map((c) => [c.id, c.source]));
   const d = r.data;
   const review = {
@@ -83,5 +92,5 @@ export async function crossReview(mst, ordMst, { name = '', demoId = '', drafter
       sources: (Array.isArray(x.sources) ? x.sources : []).map((id) => ids.get(id)).filter(Boolean),
     })),
   };
-  return { source: 'live', drafter, provider: r.provider, model: r.model, attempts: r.attempts, review, at: new Date().toISOString() };
+  return { source: 'live', drafter, self, provider: r.provider, model: r.model, attempts: r.attempts, review, at: new Date().toISOString() };
 }

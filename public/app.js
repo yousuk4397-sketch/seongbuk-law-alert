@@ -588,6 +588,7 @@ function crossHtml(key, mst, ord, r) {
       ${issues}
       ${v.good ? `<p class="t3">잘된 점: ${esc(v.good)}</p>` : ''}
     </div>
+    ${x.self ? `<div class="notice warn"><strong>다른 회사 AI가 응답하지 않았습니다</strong>그래서 초안을 쓴 ${esc(x.provider)}에게 초안 만들 때와 따로 새로 검토를 맡겼습니다. 같은 AI라 놓친 점이 겹칠 수 있으니, 잠시 뒤 「다시 검토받기」로 다른 AI 의견도 받아 보세요.</div>` : ''}
     <p class="t3">검토한 AI도 틀릴 수 있습니다. 지적한 곳은 법제처 원문으로 확인한 뒤 고칩니다.</p>
     <div class="row-end">${btn('다시 검토받기', 'btn small')}</div>`;
 }
@@ -628,7 +629,7 @@ function reviewMail(r, x, which) {
   }
   const v = x?.review;
   if (v) {
-    out.push(`○ 다른 AI의 검토 의견(${x.provider}, 초안은 ${x.drafter || r?.provider || ''}가 씀): ${v.overall}${v.issues.length ? ` ${v.issues.length}건` : ''} — ${v.summary}`);
+    out.push(`○ ${x.self ? 'AI 재검토 의견' : '다른 AI의 검토 의견'}(${x.provider}${x.self ? ', 초안을 쓴 AI가 따로 다시 검토' : `, 초안은 ${x.drafter || r?.provider || ''}가 씀`}): ${v.overall}${v.issues.length ? ` ${v.issues.length}건` : ''} — ${v.summary}`);
     for (const i of v.issues) out.push(`  - [${i.draft} · ${i.kind}] ${i.detail}${i.suggestion ? ` → 고칠 방향: ${i.suggestion}` : ''}`);
   }
   return out;

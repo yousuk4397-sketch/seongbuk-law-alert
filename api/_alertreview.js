@@ -51,7 +51,9 @@ function pickLawArticles(detail, impacts, entry) {
 }
 
 // AI에게 넘길 근거(개정 전후 법령 조문·조례 조문·서버 판정)를 모은다. 초안 만들기와 교차 검토가 같은 근거를 쓴다.
-export async function prepareReview(mst, ordMst, { name = '', demo = null } = {}) {
+// wide: 교차 검토용. 초안이 다룬 조례 조문만 넘기는 대신 법령 조문은 길게 넘긴다(검토 AI가 잘린 원문을 보고 「근거 없음」이라 하지 않게).
+//       { ordArts: [초안에 나온 조문 번호] }
+export async function prepareReview(mst, ordMst, { name = '', demo = null, wide = null } = {}) {
   const detail = await alertDetail(mst, name, demo);
   if (detail.error) return { error: detail.error };
   // 시연 사례는 고치기 전 판의 조례를 본다
@@ -77,7 +79,13 @@ export async function prepareReview(mst, ordMst, { name = '', demo = null } = {}
   for (const c of entry.cites) if (sq(c.law).replace(/시행령$|시행규칙$/, '') === sq(family)) addOrd(c.at.article);
   const picked = ordWant.slice(0, MAX_ORD_ARTS);
   ['제1조', '제2조'].forEach((no) => { if (!picked.includes(no)) picked.push(no); });
-  const ordArts = ord.articles.filter((a) => picked.includes(a.no)); // 조문 순서대로 넘긴다
+  let ordArts = ord.articles.filter((a) => picked.includes(a.no)); // 조문 순서대로 넘긴다
+  if (wide) {
+    const focus = new Set([...(wide.ordArts || []), ...impacts.map((x) => x.at.article)]);
+    const few = ordArts.filter((a) => focus.has(a.no));
+    ordArts = few.length ? few.slice(0, 4) : ordArts.slice(0, 2);
+  }
+  const WIDE = { '법령(개정 후)': 2600, '법령(개정 전)': 1600, '조례(현행)': 900, 제개정이유: 600 };
 
   const lawLabel = (law) => `${law.name} (${law.kind} 제${String(law.promulgationNo).replace(/^0+/, '')}호, 시행 ${dotDate(law.enforced)})`;
   const chunks = [];
@@ -103,7 +111,7 @@ export async function prepareReview(mst, ordMst, { name = '', demo = null } = {}
   const deleg = detail.delegations.length ? `[조례에 맡긴 바뀐 조문]\n${detail.delegations.map((d) => `- ${d.article}(${d.title}) ${d.kind}: ${d.sentence}`).join('\n')}\n\n` : '';
   const mustNote = must ? '[서버 판정: 개정 필요]\n이 조례가 인용한 법령 조문이 삭제되었거나 다른 번호로 옮겨져, 조례의 인용이 틀어졌습니다. 이 경우는 verdict 를 「개정 필요」로 쓰고 「정비가 필요합니다」처럼 분명하게 써도 됩니다. 삭제된 내용이 다른 조문이나 새 법률로 옮겨졌는지 제개정이유와 검색된 조문에서 찾아 새 근거로 고치는 초안을 씁니다. 고칠 방향이 하나뿐이면 초안은 1안이어도 됩니다.\n\n' : '';
   const user = `${mustNote}[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
-    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, cut)}`).join('\n\n---\n\n');
+    chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, wide ? WIDE[c.type] || cut : cut)}`).join('\n\n---\n\n');
 
   return { detail, ord, impacts, must, chunks, cut, user, lawArts };
 }

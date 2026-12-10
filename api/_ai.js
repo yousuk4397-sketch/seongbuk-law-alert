@@ -162,7 +162,18 @@ export async function askAI(system, user, validate, opts = {}) {
     if (!slots && left < MIN_TRY_MS) { attempts.push({ provider: p.name, ok: false, reason: '시간이 모자라 건너뜀' }); continue; }
     const t0 = Date.now();
     try {
-      const text = await p.call(key, p.model, system, user, slots ? left : Math.min(TIMEOUT_MS, left), opts.schema);
+      let text;
+      try {
+        text = await p.call(key, p.model, system, user, slots ? left : Math.min(TIMEOUT_MS, left), opts.schema);
+      } catch (e) {
+        // opts.retry: 잠깐 몰림(429 사용량 · 503 혼잡)이면 몇 초 쉬고 한 번 더 부른다(남은 시간이 넉넉할 때만)
+        const busy = /^HTTP (429|503)/.test(e?.message || '');
+        const wait = Math.min(8000, Math.max(2000, Number(String(e?.message).match(/try again in ([\d.]+)s/)?.[1] || 3) * 1000 + 500));
+        const rest = (slots ? left : deadline - Date.now()) - (Date.now() - t0) - wait;
+        if (!opts.retry || !busy || rest < 8000) throw e;
+        await new Promise((ok) => setTimeout(ok, wait));
+        text = await p.call(key, p.model, system, user, rest, opts.schema);
+      }
       const data = parseJson(text);
       const bad = validate ? validate(data) : '';
       if (bad) throw new Error(bad);
