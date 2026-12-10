@@ -250,7 +250,7 @@ async function loadRecent() {
       if (!location.hash || here('#/')) drawRecent();
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
 }
 // 개정 하나의 중요도(판정 전이면 'wait')
 const gradeOfDetail = (d) => (!d ? 'wait' : d.error ? 'wait' : d.summary.grade || (d.summary.warn ? 'review' : d.summary.check || d.summary.delegations ? 'minor' : 'none'));
@@ -365,7 +365,9 @@ function watchCards() {
   if (!cardObserver) cardObserver = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) queueDetail(e.target.dataset.mst, true); }), { rootMargin: '300px' });
   cardObserver.disconnect();
   document.querySelectorAll('.recent-card').forEach((el) => { if (!state.detail[el.dataset.mst]) cardObserver.observe(el); });
-  for (const a of recentInWindow()) queueDetail(a.mst);
+  // 판정 순서: 조례가 직접 인용하는 법령(「개정 필요」가 나올 수 있는 것)을 먼저, 그중 연결 조례가 많은 것부터
+  const pri = (a) => (a.relation === 'direct' ? 0 : 1);
+  for (const a of recentInWindow().sort((x, y) => pri(x) - pri(y) || y.ords - x.ords)) queueDetail(a.mst);
 }
 function queueDetail(mst, front = false) {
   if (!mst || state.detail[mst] || state.loading.has(mst)) return;
@@ -375,7 +377,7 @@ function queueDetail(mst, front = false) {
   pumpDetails();
 }
 function pumpDetails() {
-  while (detailRunning < 3 && detailQueue.length) {
+  while (detailRunning < 6 && detailQueue.length) { // 동시에 6건(법제처 조회는 서버 함수마다 따로 돈다)
     const mst = detailQueue.shift();
     const a = state.changes.get(mst);
     if (!a || state.detail[mst]) continue;
