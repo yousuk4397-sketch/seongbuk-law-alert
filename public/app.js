@@ -580,7 +580,7 @@ async function renderLaw(mst, name = '', demoId = '') {
     const e = explain(x, d);
     const k = gradeKind(x);
     const afterText = e.deleted && (!x.after || /^\(없음\)$/.test(x.after.text)) ? `${e.deleted} 삭제` : x.after?.text;
-    const afterLabel = e.deleted && x.after ? x.after.label.replace(/ 제\d+항.*$/, '') : x.after?.label;
+    const afterLabel = e.deleted && x.after ? x.after.label.replace(/ 제\d+조.*$/, '') : x.after?.label;
     return `<article class="imp-card k-${k}">
       <p class="imp-top">${badge(k)}<span class="imp-where"><b>${esc(short(x.ordinance.name))}</b> <span class="nobr">${esc(atText(x))}</span></span></p>
       <p class="imp-why">${esc(e.why)}</p>
