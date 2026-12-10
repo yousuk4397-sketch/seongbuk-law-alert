@@ -315,3 +315,7 @@ html { scroll-padding-top: 76px; }
 .imp-meta { font-size: 14px; color: var(--fg-3); margin-top: 6px !important; }
 .imp-card details.more { margin-top: 6px; }
 @media (max-width: 520px) { .imp-card { padding: 12px 14px 8px; } .imp-why { font-size: 17px; } }
+.imp-card details.more { border: 0; background: none; padding: 0; margin-top: 4px; }
+.imp-card details.more > summary { font-size: 14px; color: var(--primary-60); min-height: 32px; display: inline-flex; align-items: center; }
+.imp-card details.more[open] { border-top: 1px solid var(--gray-20); padding-top: 6px; }
+.imp-card details.more .kv { font-size: 14px; line-height: 1.6; margin: 4px 0 8px; }
