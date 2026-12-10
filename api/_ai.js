@@ -83,14 +83,14 @@ export function unwrapStrings(obj) {
   return out;
 }
 
-async function callClaude(key, model, system, user, timeoutMs) {
+async function callClaude(key, model, system, user, timeoutMs, schema = ANSWER_SCHEMA) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model, max_tokens: 8000,
       system: `${system}\n결과는 반드시 report 도구로 보고합니다.`,
-      tools: [{ name: 'report', description: '검토 결과를 보고한다', input_schema: ANSWER_SCHEMA }],
+      tools: [{ name: 'report', description: '검토 결과를 보고한다', input_schema: schema }],
       tool_choice: { type: 'auto' }, // 이 모델은 도구 강제 지정(type: tool)을 지원하지 않는다
       messages: [{ role: 'user', content: user }],
     }),
@@ -147,6 +147,7 @@ export function parseJson(text) {
 }
 
 // 반환: { ok, provider, model, data, attempts:[{provider, ok, reason, ms}] }
+// opts.schema: Claude 도구 답 형식(기본은 검토 답 형식). opts.skip: 부르지 않을 AI 이름(교차 검토에서 초안을 쓴 AI).
 // opts.slots: AI마다 쓸 시간(ms). 주면 앞 AI가 늦어도 정해진 시간 뒤 다음 AI로 넘어가 셋 다 기회를 얻는다(장면 2).
 //             주지 않으면 지금까지처럼 한 곳 45초, 세 곳 합쳐 50초 안에서 쓴다(장면 1).
 export async function askAI(system, user, validate, opts = {}) {
@@ -154,13 +155,14 @@ export async function askAI(system, user, validate, opts = {}) {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   const slots = opts.slots || null;
   for (const p of PROVIDERS) {
+    if ((opts.skip || []).includes(p.name)) continue;
     const key = process.env[p.keyName];
     if (!key) { attempts.push({ provider: p.name, ok: false, reason: '키 비어 있음' }); continue; }
     const left = slots ? slots[p.name] : deadline - Date.now();
     if (!slots && left < MIN_TRY_MS) { attempts.push({ provider: p.name, ok: false, reason: '시간이 모자라 건너뜀' }); continue; }
     const t0 = Date.now();
     try {
-      const text = await p.call(key, p.model, system, user, slots ? left : Math.min(TIMEOUT_MS, left));
+      const text = await p.call(key, p.model, system, user, slots ? left : Math.min(TIMEOUT_MS, left), opts.schema);
       const data = parseJson(text);
       const bad = validate ? validate(data) : '';
       if (bad) throw new Error(bad);

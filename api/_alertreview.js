@@ -8,6 +8,7 @@ import { checkDraft, CHECK_LABELS } from './_draftcheck.js';
 import { alertDetail } from './_alerts.js';
 import { currentIndex, indexOne } from './_ordindex.js';
 import { GRADE_RANK } from './_citecheck.js';
+import { DEMOS } from './_demos.js';
 
 const GRADE_LABEL = { must: '개정 필요', review: '개정 검토', minor: '단순 변경', none: '영향 없음' };
 import { getLaw, getOrdinance, dotDate, lawLink, ordinLink } from './_lawapi.js';
@@ -49,20 +50,8 @@ function pickLawArticles(detail, impacts, entry) {
   return want.slice(0, MAX_LAW_ARTS);
 }
 
-export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
-  const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
-  if (!refresh) {
-    // 시연 사례: 미리 받아 둔 답(docs/서비스데이터/시연답변/<id>.json)이 있으면 바로 보여 준다. 「다시 검토」는 새로 묻는다.
-    if (demo) {
-      try {
-        const b = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'docs', '서비스데이터', '시연답변', `${demo.id}.json`), 'utf8'));
-        return { ...b.response, saved: { at: b.savedAt, storage: 'bundled', fromSaved: true } };
-      } catch { /* 없으면 새로 묻는다 */ }
-    }
-    const kept = await loadAnswer(saveKey);
-    if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
-  }
-
+// AI에게 넘길 근거(개정 전후 법령 조문·조례 조문·서버 판정)를 모은다. 초안 만들기와 교차 검토가 같은 근거를 쓴다.
+export async function prepareReview(mst, ordMst, { name = '', demo = null } = {}) {
   const detail = await alertDetail(mst, name, demo);
   if (detail.error) return { error: detail.error };
   // 시연 사례는 고치기 전 판의 조례를 본다
@@ -116,6 +105,28 @@ export async function reviewAlert(mst, ordMst, { refresh = false, name = '', dem
   const user = `${mustNote}[검토할 법령 변경]\n${item}\n이번에 볼 바뀐 조문: ${changedLine}\n\n[연결 조례] ${ord.name} (성북구 조례 제${ord.promulgationNo}호, 현행, 공포 ${dotDate(ord.promulgated)})\n\n[조례 조문 목록]\n${ordList}\n\n[조례 작성 규칙]\n${WRITING_RULES.map((x) => `- ${x}`).join('\n')}\n\n${citeText}${deleg}[검색된 조문]\n` +
     chunks.map((c) => `id: ${c.id}\n문서 종류: ${c.type}\n출처: ${c.source}\n${c.body.slice(0, cut)}`).join('\n\n---\n\n');
 
+  return { detail, ord, impacts, must, chunks, cut, user, lawArts };
+}
+
+export async function reviewAlert(mst, ordMst, { refresh = false, name = '', demo = null } = {}) {
+  const saveKey = `alert/${mst}/${ordMst}/v4${demo ? `/demo-${demo.id}` : ''}`; // v2: 근거 고르는 방식을 바꾼 뒤의 답
+  if (!refresh) {
+    // 시연 사례: 미리 받아 둔 답(docs/서비스데이터/시연답변/<id>.json)이 있으면 바로 보여 준다. 「다시 검토」는 새로 묻는다.
+    // 최근 개정 목록에서 들어와도 같은 법령 판 · 조례 짝이면 같은 답을 쓴다
+    const bundle = demo || DEMOS.find((x) => x.lawMst === String(mst) && x.ordMst === String(ordMst));
+    if (bundle) {
+      try {
+        const b = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'docs', '서비스데이터', '시연답변', `${bundle.id}.json`), 'utf8'));
+        return { ...b.response, saved: { at: b.savedAt, storage: 'bundled', fromSaved: true } };
+      } catch { /* 없으면 새로 묻는다 */ }
+    }
+    const kept = await loadAnswer(saveKey);
+    if (kept) return { ...kept.response, saved: { at: kept.savedAt, storage: kept.storage, fromSaved: true } };
+  }
+
+  const ctx = await prepareReview(mst, ordMst, { name, demo });
+  if (ctx.error) return { error: ctx.error };
+  const { detail, ord, impacts, must, chunks, user, lawArts } = ctx;
   const usedNumbers = ord.articles.map((a) => a.no);
   const check = (d) => shapeProblem(d, { minDrafts: must ? 1 : 2 }) || checkDraft(d, usedNumbers, { assert: !must });
   const r = await askAI(SYSTEM, user, check, { slots: demo ? DEMO_SLOTS : SLOTS });
